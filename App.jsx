@@ -1010,7 +1010,7 @@ function CommentBox({ task, sujet, me, users, reload }) {
     <div>
       <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
         <textarea className="ta" style={{ minHeight: 42 }} value={text} onChange={onChange} placeholder="Écrire un commentaire… (tape @ pour mentionner)" />
-        <button className="btn btn-red" style={{ fontSize: 12.5, padding: "10px 14px" }} disabled={busy} onClick={send}>Envoyer</button>
+        <button className="btn btn-red" style={{ fontSize: 12.5, padding: "10px 14px", whiteSpace: "nowrap", flex: "0 0 auto" }} disabled={busy} onClick={send}>Envoyer</button>
       </div>
       {matches.length > 0 && (
         <div style={{ background: "#fff", border: "1px solid " + BORDER, borderRadius: 10, marginTop: 5, overflow: "hidden" }}>
@@ -2782,6 +2782,16 @@ function SujetDetail({ sujetId, me, data, isAdmin, reload, onClose }) {
   const themes = ["Finances", "Sportif", "Événements", "Bénévoles", "Communication", "Administratif", "Partenariats", "Divers"];
   const uById = Object.fromEntries(data.users.map((u) => [u.id, u]));
   const pById = Object.fromEntries(data.poles.map((p) => [p.id, p]));
+  const [uploading, setUploading] = useState(false);
+  const addDocs = async (list) => {
+    const files = Array.from(list || []); if (!files.length) return;
+    const big = files.filter((x) => x.size > 3 * 1024 * 1024);
+    if (big.length) { alert("Fichier trop lourd (3 Mo maximum) : " + big.map((x) => x.name).join(", ")); return; }
+    setUploading(true);
+    try { for (const file of files) { const fb = await readFileB64(file); await db({ action: "uploadAttachment", recordId: sujetId, field: "Documents", file: fb.base64, filename: fb.filename, contentType: fb.contentType }); } await reload(); }
+    catch (e) { alert("Envoi impossible : " + e.message); }
+    setUploading(false);
+  };
   if (!s) return <Modal onClose={onClose}><Empty t="Sujet introuvable." /></Modal>;
   const poleRec = pById[(f(s, "Pôle") || [])[0]];
   const docs = f(s, "Documents") || [];
@@ -2831,7 +2841,19 @@ function SujetDetail({ sujetId, me, data, isAdmin, reload, onClose }) {
         <>
           <div style={{ fontSize: 20, fontWeight: 800, color: TEXT, marginBottom: 8, letterSpacing: "-.01em" }}>{f(s, "Titre")}</div>
           {f(s, "Description") && <div style={{ fontSize: 14, color: TEXT, lineHeight: 1.6, marginBottom: 10 }}>{f(s, "Description")}</div>}
-          {docs.length > 0 && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>{docs.map((a, i) => { const thumb = a.thumbnails && a.thumbnails.small && a.thumbnails.small.url; return <a key={i} href={a.url} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "#1B5E9B", textDecoration: "none", border: "1px solid " + BORDER, borderRadius: 10, padding: "5px 10px" }}>{thumb ? <img src={thumb} alt="" style={{ width: 22, height: 22, borderRadius: 5, objectFit: "cover" }} /> : <i className="ti ti-paperclip" />}{a.filename || "fichier"}</a>; })}</div>}
+          <div style={{ background: "#F7F8FA", borderRadius: 14, padding: "10px 12px", marginBottom: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: docs.length ? 8 : 0, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 12.5, fontWeight: 800, color: MUT, flex: 1 }}><i className="ti ti-paperclip" aria-hidden="true" /> Pièces jointes{docs.length ? " (" + docs.length + ")" : ""}</span>
+              <label className="btn btn-ghost" style={{ position: "relative", fontSize: 12.5, minHeight: 34, cursor: uploading ? "default" : "pointer", background: "#fff" }}>
+                <i className={"ti " + (uploading ? "ti-loader-2" : "ti-upload")} aria-hidden="true" />{uploading ? "Envoi…" : "Ajouter des fichiers"}
+                <input type="file" multiple disabled={uploading} onChange={(e) => { addDocs(e.target.files); e.target.value = ""; }} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} />
+              </label>
+            </div>
+            {docs.length > 0 ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{docs.map((a, i) => { const thumb = a.thumbnails && a.thumbnails.small && a.thumbnails.small.url; return <span key={a.id || i} style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fff", border: "1px solid " + BORDER, borderRadius: 10, padding: "4px 6px 4px 10px", maxWidth: "100%" }}>
+              <a href={a.url} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "#1B5E9B", textDecoration: "none", minWidth: 0 }}>{thumb ? <img src={thumb} alt="" style={{ width: 22, height: 22, borderRadius: 5, objectFit: "cover" }} /> : <i className="ti ti-file" aria-hidden="true" />}<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 220 }}>{a.filename || "fichier"}</span></a>
+              {canManage && <button aria-label={"Retirer " + (a.filename || "le fichier")} disabled={busy} onClick={() => { if (confirm("Retirer « " + (a.filename || "ce fichier") + " » du sujet ?")) upd({ "Documents": docs.filter((x) => x.id !== a.id).map((x) => ({ id: x.id })) }); }} style={{ border: "none", background: "transparent", cursor: "pointer", color: MUT, fontSize: 15, padding: "0 4px" }}>×</button>}
+            </span>; })}</div> : <div style={{ fontSize: 12.5, color: MUT, marginTop: 4 }}>Aucun fichier. Ajoute un devis, un courrier, une photo… (3 Mo max par fichier)</div>}
+          </div>
           {f(s, "Décision / notes") && <div style={{ background: "#F7F8FA", borderRadius: 10, padding: "10px 12px", fontSize: 13, color: TEXT, marginBottom: 12 }}><b>Décision / notes :</b> {f(s, "Décision / notes")}</div>}
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
             <span style={{ fontSize: 12.5, fontWeight: 700, color: MUT }}>Statut</span>
