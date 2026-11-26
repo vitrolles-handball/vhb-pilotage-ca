@@ -208,6 +208,15 @@ function bureauIdentity(u) {
     ? { label: "Présidence", icon: "ti-crown", solid: "#7C3AED", bar: RAINBOW_V, tagBg: RAINBOW_H }
     : { label: b, icon: "ti-award", solid: "#7A5C1E", bar: "#7A5C1E", tagBg: "#7A5C1E" };
 }
+// Droit « Pilotage du CA » d'une personne (même règle que le serveur : rôles + droits ajoutés ; Administrateur = tout).
+function userHasCA(u, roles) {
+  const mine = roles.filter((r) => (f(u, "Rôles") || []).includes(r.id));
+  if (f(u, "Rôle") === "Admin" || mine.some((r) => f(r, "Verrouillé"))) return true;
+  const set = new Set(f(u, "Droits ajoutés") || []);
+  mine.forEach((r) => (f(r, "Droits") || []).forEach((d) => set.add(d)));
+  if (!mine.length && !set.size && f(u, "Rôle") === "Équipier") return true;
+  return set.has("ca");
+}
 function sendMail(payload) {
   return fetch("/api/sendmail", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ("Erreur " + r.status)); return j; });
 }
@@ -1905,7 +1914,7 @@ function MeetingDetail({ meetingId, me, data, isAdmin, onClose, reload, onStart,
   const enAtt = data.users.filter((u) => f(u, "Actif") !== false && !rPres.includes(u.id) && !rAbs.includes(u.id));
   const myRSVP = rPres.includes(me.id) ? "present" : rAbs.includes(me.id) ? "absent" : null;
   const setRSVP = (r) => updM({ "Répondu présent": r === "present" ? Array.from(new Set([...rPres, me.id])) : rPres.filter((id) => id !== me.id), "Répondu absent": r === "absent" ? Array.from(new Set([...rAbs, me.id])) : rAbs.filter((id) => id !== me.id) });
-  const uById = Object.fromEntries(data.users.map((u) => [u.id, u]));
+  const uById = Object.fromEntries((data.allUsers || data.users).map((u) => [u.id, u]));
   const convoquer = async (cible) => {
     const n0 = cible === "tous" ? data.users.filter((u) => f(u, "Actif") !== false && f(u, "Email")).length : enAtt.filter((u) => f(u, "Email")).length;
     if (!confirm((cible === "tous" ? "Envoyer la convocation à " : "Relancer ") + n0 + " personne(s) ?")) return;
@@ -2780,7 +2789,7 @@ function SujetDetail({ sujetId, me, data, isAdmin, reload, onClose }) {
   const [theme, setTheme] = useState("");
   const [pole, setPole] = useState("");
   const themes = ["Finances", "Sportif", "Événements", "Bénévoles", "Communication", "Administratif", "Partenariats", "Divers"];
-  const uById = Object.fromEntries(data.users.map((u) => [u.id, u]));
+  const uById = Object.fromEntries((data.allUsers || data.users).map((u) => [u.id, u]));
   const pById = Object.fromEntries(data.poles.map((p) => [p.id, p]));
   const [uploading, setUploading] = useState(false);
   const addDocs = async (list) => {
@@ -3447,7 +3456,7 @@ export default function App() {
   const [rsvpOpen, setRsvpOpen] = useState(null);
 
   const loadData = useCallback(async () => {
-    const [poles, users, tasks, meetings, sujets, commentaires, notifs] = await Promise.all([
+    const [poles, users, tasks, meetings, sujets, commentaires, notifs, rolesL] = await Promise.all([
       db({ action: "list", table: "Pôles" }),
       db({ action: "list", table: "Utilisateurs" }),
       db({ action: "list", table: "Tâches" }),
@@ -3455,8 +3464,12 @@ export default function App() {
       db({ action: "list", table: "Sujets CA" }),
       db({ action: "list", table: "Commentaires" }),
       db({ action: "list", table: "Notifications" }),
+      db({ action: "list", table: "Rôles" }).catch(() => ({ records: null })),
     ]);
-    setData({ poles: poles.records || [], users: users.records || [], tasks: tasks.records || [], meetings: meetings.records || [], sujets: sujets.records || [], commentaires: commentaires.records || [], notifs: notifs.records || [] });
+    // Le Pilotage du CA ne concerne que les personnes qui en ont le droit : listes, présences, absents du compte-rendu, mails et rappels.
+    const allUsers = users.records || [];
+    const caUsersList = rolesL.records ? allUsers.filter((u) => userHasCA(u, rolesL.records)) : allUsers;
+    setData({ poles: poles.records || [], users: caUsersList, allUsers, tasks: tasks.records || [], meetings: meetings.records || [], sujets: sujets.records || [], commentaires: commentaires.records || [], notifs: notifs.records || [] });
   }, []);
 
   useEffect(() => {

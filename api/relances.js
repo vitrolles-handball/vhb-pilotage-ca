@@ -3,6 +3,7 @@
 //  2) Réunions à venir -> rappel de réponse (présent/absent) aux membres qui n'ont pas répondu.
 // Utilise les variables déjà présentes : AIRTABLE_TOKEN, AIRTABLE_BASE_ID, RESEND_API_KEY, MAIL_FROM.
 import { BASE as LIB_BASE, sendMail as libSendMail } from "./_lib.js";
+import { rightsOf, hasRight } from "./_notify.js";
 const BASE = LIB_BASE; // base de test sur les adresses de prévisualisation
 const TOKEN = process.env.AIRTABLE_TOKEN;
 const KEY = process.env.RESEND_API_KEY;
@@ -58,7 +59,8 @@ async function relancePointages(users) {
   for (const [teamId, list] of Object.entries(byTeam)) {
     const team = teams.find((t) => t.id === teamId);
     const tName = (team && team.fields["Nom"]) || "ton équipe";
-    const staffUsers = staff.filter((s) => (s.fields["Équipe"] || []).includes(teamId)).map((s) => users.find((u) => u.id === (s.fields["Personne"] || [])[0])).filter(actif);
+    // Relance du pointage : seulement le staff de l'équipe qui a le droit de pointer.
+    const staffUsers = staff.filter((s) => (s.fields["Équipe"] || []).includes(teamId)).map((s) => users.find((u) => u.id === (s.fields["Personne"] || [])[0])).filter((u) => actif(u) && hasRight(rightsOf(u, roles), "point"));
     const max = Math.max(...list.map((s) => daysLate(s.fields["Date"])));
     const dest = [...new Map(staffUsers.concat(max >= 3 ? ds : []).map((u) => [u.fields["Email"].toLowerCase(), u])).values()];
     if (!dest.length) continue;
@@ -85,7 +87,9 @@ export default async function handler(req, res) {
   try {
     const reunions = await at(T_REUNIONS);
     const users = await at(T_UTILISATEURS);
-    const actifs = users.filter((u) => u.fields["Actif"] !== false && u.fields["Email"]);
+    // Seuls les membres qui ont le droit « Pilotage du CA » reçoivent les mails du CA (invitations, rappels, ordre du jour, signatures).
+    const roles = await at(enc("Rôles"));
+    const actifs = users.filter((u) => u.fields["Actif"] !== false && u.fields["Email"] && hasRight(rightsOf(u, roles), "ca"));
 
     // Délai d'envoi des invitations, réglé dans l'appli (Réunions > Planificateur).
     let joursAvant = 10;
