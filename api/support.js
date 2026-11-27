@@ -33,6 +33,14 @@ const shape = (r, users) => {
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") { res.status(405).json({ error: "POST uniquement" }); return; }
+  // Erreur d'affichage remontée par l'appli (écran blanc…) : notée au journal, même sans session.
+  { const b0 = readBody(req);
+    if (b0 && b0.action === "clientError") {
+      let sess0 = null; try { sess0 = await getSession(req, res); } catch (e) {}
+      const cut = (x, n) => String(x || "").slice(0, n);
+      await logAction(sess0, "Erreur appli (écran)", "", "", { "Message": cut(b0.message, 500), "Pile": cut(b0.stack, 1500), "Page": cut(b0.page, 200), "Appareil": cut(req.headers["user-agent"], 300), "Version": cut(b0.version, 40) });
+      res.status(200).json({ ok: true }); return;
+    } }
   const sess = await getSession(req, res);
   if (!sess) { res.status(401).json({ error: "Session expirée : reconnecte-toi.", code: "auth" }); return; }
   const b = readBody(req);
