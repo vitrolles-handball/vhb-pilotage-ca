@@ -3,6 +3,7 @@
 //   month       { teamId, month }                      → calcul en direct (mois ouvert) ou lignes figées (mois validé)
 //                                                         droits : Corriger, Valider, Comptabilité ou Paramétrer
 //   blesse      { seanceId, joueurId, on }  → signale / retire une blessure (ne change pas présent / absent) — droit Corriger
+//   classement  { seanceId, rang }  → classement de l'équipe à l'issue d'un match (conditionne la prime de match) — Corriger ou Valider
 //   presence    { seanceId, joueurId, present }        → corriger une présence (mois non validé) — droit Corriger
 //   extra       { teamId, joueurId, month, type, montant, motif } → prime exceptionnelle ou régularisation — Corriger
 //   deleteExtra { lineId }                              → retire une ligne ajoutée (mois encore ouvert) — Corriger
@@ -145,6 +146,23 @@ export default async function handler(req, res) {
       return;
     }
 
+    // ------------------------------------------------------------ Classement à l'issue d'un match (prime de match)
+    if (b.action === "classement") {
+      if (!canAny(sess, ["corr", "valid"])) return deny("Réservé aux personnes qui corrigent ou valident les primes.");
+      if (!isRec(b.seanceId)) { res.status(400).json({ error: "Match manquant." }); return; }
+      const rang = b.rang === null || b.rang === "" ? null : Math.round(Number(b.rang));
+      if (rang !== null && !(rang >= 1 && rang <= 30)) { res.status(400).json({ error: "Classement invalide." }); return; }
+      let s; try { s = await at("GET", T("Séances") + "/" + b.seanceId); } catch (e) { res.status(404).json({ error: "Match introuvable." }); return; }
+      const sf = s.fields || {}; const team = (sf["Équipe"] || [])[0];
+      if (!seesTeam(sess, team)) return deny("Cette équipe ne fait pas partie des tiennes.");
+      if (sf["Type"] !== "Match") { res.status(400).json({ error: "Ce n'est pas un match." }); return; }
+      if (await validatedMonth(team, String(sf["Date"]).slice(0, 7))) { res.status(409).json({ error: "Ce mois est validé : passe par une régularisation." }); return; }
+      await at("PATCH", T("Séances"), { records: [{ id: s.id, fields: { "Classement après match": rang } }] });
+      await logAction(sess, "Classement après match", "Séances", s.id, (sf["Adversaire"] ? "vs " + sf["Adversaire"] + " · " : "") + (rang ? rang + (rang === 1 ? "er" : "e") : "effacé"));
+      res.status(200).json({ ok: true });
+      return;
+    }
+
     // Corriger une présence depuis Primes (joueur noté absent par erreur, ou l'inverse), tant que le mois n'est pas validé.
     if (b.action === "presence") {
       if (!can(sess, "corr")) return deny("Réservé aux personnes qui corrigent les primes.");
@@ -270,7 +288,7 @@ export default async function handler(req, res) {
       const normal = r.lines.filter((l) => l.seances || l.primePresence || l.primeVictoire).map((l) => ({ fields: {
         "Libellé": teamName + " · " + month + " · " + l.nom, "Équipe": [teamId], "Période": month, "Mois": [m.id], "Joueur": [l.joueur], "Type": "Normale",
         "Statut joueur": l.statut === "Renfort" ? "Renfort" : "Effectif", "Entraînements": l.entrainements, "Matchs": l.matchs, "Présences": l.presences, "Séances": l.seances,
-        "Taux": Math.round(l.taux * 1000) / 1000, "Prime présence": l.primePresence, "Victoires": l.victoires, "Prime victoire": l.primeVictoire,
+        "Taux": Math.round(l.taux * 1000) / 1000, "Prime présence": l.primePresence, "Victoires": l.victoires, "Nuls": l.nuls || 0, "Prime victoire": l.primeVictoire,
         "Montant": round2(l.primePresence + l.primeVictoire), "Paiement": "À payer", "Créé par": [sess.uid], "Créé le": now } }));
       await createMany(T_L, normal);
       const extraIds = [].concat(...r.lines.map((l) => l.extras.map((x) => x.id)));

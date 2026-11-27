@@ -293,7 +293,7 @@ export function PrimesView({ rights, teams, users, initialTeam, onOpenSeance, vi
       data.lines.forEach((l) => {
         const j = (l["Joueur"] || [])[0]; if (!byJ.has(j)) byJ.set(j, { joueur: j, nom: pNameOf(j) || (l["Type"] === "Normale" ? String(l["Libellé"] || "").split(" · ").pop() : "") || "Joueur", tri: (() => { const p = ref.players.find((x) => x.id === j); return p ? norm(f(p, "Nom")) + " " + norm(f(p, "Prénom")) : "~"; })(), statut: "—", entrainements: 0, matchs: 0, presences: 0, seances: 0, taux: 0, primePresence: 0, victoires: 0, primeVictoire: 0, extra: 0, total: 0, extras: [], pay: [] });
         const r = byJ.get(j);
-        if (l["Type"] === "Normale") Object.assign(r, { statut: l["Statut joueur"] || "Effectif", entrainements: l["Entraînements"] || 0, matchs: l["Matchs"] || 0, presences: l["Présences"] || 0, seances: l["Séances"] || 0, taux: l["Taux"] || 0, primePresence: l["Prime présence"] || 0, victoires: l["Victoires"] || 0, primeVictoire: l["Prime victoire"] || 0 });
+        if (l["Type"] === "Normale") Object.assign(r, { statut: l["Statut joueur"] || "Effectif", entrainements: l["Entraînements"] || 0, matchs: l["Matchs"] || 0, presences: l["Présences"] || 0, seances: l["Séances"] || 0, taux: l["Taux"] || 0, primePresence: l["Prime présence"] || 0, victoires: l["Victoires"] || 0, nuls: l["Nuls"] || 0, primeVictoire: l["Prime victoire"] || 0 });
         else { r.extra += Number(l["Montant"]) || 0; r.extras.push({ id: l.id, type: l["Type"], montant: l["Montant"], motif: l["Motif"] }); }
         r.total += Number(l["Montant"]) || 0; r.pay.push(l["Paiement"] || "À payer");
       });
@@ -349,12 +349,13 @@ export function PrimesView({ rights, teams, users, initialTeam, onOpenSeance, vi
 
       {data && <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <Stat label="ENTRAÎNEMENTS" value={counters.entrainements ?? 0} tone="#1B5E9B" />
-        <Stat label="MATCHS" value={(counters.matchs ?? 0) + (counters.victoires ? " · " + counters.victoires + " V" : "")} tone={RED} />
+        <Stat label="MATCHS" value={(counters.matchs ?? 0) + (counters.victoires ? " · " + counters.victoires + " V" : "") + (counters.nuls ? " · " + counters.nuls + " N" : "")} tone={RED} />
         <Stat label="ANNULÉES" value={counters.annulees ?? 0} />
         {!validated && <Stat label="À POINTER" value={counters.aPointer ?? 0} tone={counters.aPointer ? RED : OK} />}
         <Stat label={validated ? "TOTAL VALIDÉ" : "TOTAL PROVISOIRE"} value={eur(totals.total)} tone={YELLOW} />
       </div>}
 
+      {data && <MatchPrimes data={data} validated={validated} canEdit={(canCorr || canValid) && !validated} onChanged={async () => { try { setData(await primesApi({ action: "month", teamId, month })); } catch (e) {} }} />}
       {data && !validated && data.pending && data.pending.length > 0 && <div className="card" style={{ borderLeft: "4px solid " + RED, display: "flex", flexDirection: "column", gap: 6 }}>
         <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: ".06em", color: "#9E1B1B" }}>SÉANCES À POINTER AVANT DE VALIDER</div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{data.pending.map((s) => <Chip key={s.id} bg="#FDECEC" fg="#9E1B1B">{fmtDate(s.date)} · {s.type}</Chip>)}</div>
@@ -367,7 +368,7 @@ export function PrimesView({ rights, teams, users, initialTeam, onOpenSeance, vi
         {g.rows.map((r) => <button key={r.joueur} className="card" onClick={() => setDetail(r)} style={{ display: "flex", alignItems: "center", gap: 10, textAlign: "left", border: "none", borderLeft: "4px solid " + g.color, borderRadius: 14, cursor: "pointer", fontFamily: "inherit", padding: "12px 14px" }}>
           <span style={{ flex: 1, minWidth: 0 }}>
             <span style={{ display: "block", fontWeight: 800, fontSize: 15 }}>{r.nom}</span>
-            <span style={{ display: "block", fontSize: 12.5, color: MUT }}>{r.presences}/{r.seances} séances · {r.seances ? pct(r.taux) : "—"} · {r.entrainements} entr. · {r.matchs} match(s){r.victoires ? " · " + r.victoires + " V" : ""}</span>
+            <span style={{ display: "block", fontSize: 12.5, color: MUT }}>{r.presences}/{r.seances} séances · {r.seances ? pct(r.taux) : "—"} · {r.entrainements} entr. · {r.matchs} match(s){r.victoires ? " · " + r.victoires + " V" : ""}{r.nuls ? " · " + r.nuls + " N" : ""}</span>
             {r.extra ? <span style={{ display: "block", fontSize: 12, color: r.extra < 0 ? "#9E1B1B" : MUT }}>Autres : {eur(r.extra)}</span> : null}
           </span>
           <span style={{ textAlign: "right" }}><span style={{ display: "block", fontWeight: 800, fontSize: 16 }}>{eur(r.total)}</span>{validated && [...new Set(r.pay)].map((p) => <Chip key={p} bg={(PAY_TONE[p] || [])[0]} fg={(PAY_TONE[p] || [])[1]}>{p}</Chip>)}</span>
@@ -392,7 +393,7 @@ export function PrimesView({ rights, teams, users, initialTeam, onOpenSeance, vi
       {data && !narrow && !gridView && <div className="card" style={{ padding: 0, overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, minWidth: 760 }}>
           <thead><tr style={{ textAlign: "right", color: MUT, fontSize: 11.5, letterSpacing: ".04em" }}>
-            {["JOUEUR", "ENTRAÎN.", "MATCHS", "TOTAL", "TAUX", "PRÉSENCE", "VICTOIRES", "AUTRES", "TOTAL €"].concat(validated ? ["PAIEMENT"] : []).map((h, i) => <th key={h} style={{ padding: "12px 10px", textAlign: i === 0 ? "left" : "right", borderBottom: "1px solid " + BORDER, fontWeight: 800 }}>{h}</th>)}
+            {["JOUEUR", "ENTRAÎN.", "MATCHS", "TOTAL", "TAUX", "PRÉSENCE", "PRIME MATCH", "AUTRES", "TOTAL €"].concat(validated ? ["PAIEMENT"] : []).map((h, i) => <th key={h} style={{ padding: "12px 10px", textAlign: i === 0 ? "left" : "right", borderBottom: "1px solid " + BORDER, fontWeight: 800 }}>{h}</th>)}
           </tr></thead>
           <tbody>
             {groups.map((g, gi) => <React.Fragment key={g.key}>
@@ -404,7 +405,7 @@ export function PrimesView({ rights, teams, users, initialTeam, onOpenSeance, vi
               <td style={{ padding: 10, textAlign: "right" }}>{r.presences}/{r.seances}</td>
               <td style={{ padding: 10, textAlign: "right" }}>{r.seances ? pct(r.taux) : "—"}</td>
               <td style={{ padding: 10, textAlign: "right" }}>{eur(r.primePresence)}</td>
-              <td style={{ padding: 10, textAlign: "right" }}>{r.victoires ? r.victoires + " · " + eur(r.primeVictoire) : "—"}</td>
+              <td style={{ padding: 10, textAlign: "right" }}>{r.victoires || r.nuls ? [r.victoires ? r.victoires + " V" : "", r.nuls ? r.nuls + " N" : ""].filter(Boolean).join(" · ") + " · " + eur(r.primeVictoire) : "—"}</td>
               <td style={{ padding: 10, textAlign: "right", color: r.extra < 0 ? "#9E1B1B" : TEXT }}>{r.extra ? eur(r.extra) : "—"}</td>
               <td style={{ padding: 10, textAlign: "right", fontWeight: 800 }}>{eur(r.total)}</td>
               {validated && <td style={{ padding: 10, textAlign: "right" }}>{[...new Set(r.pay)].map((p) => <Chip key={p} bg={(PAY_TONE[p] || [])[0]} fg={(PAY_TONE[p] || [])[1]}>{p}</Chip>)}</td>}
@@ -425,7 +426,7 @@ export function PrimesView({ rights, teams, users, initialTeam, onOpenSeance, vi
           {!data.canValidate && <span style={{ fontSize: 12.5, color: MUT }}>{(data.blockers || []).join(" ")}</span>}
         </div>}
       </div>}
-      {data && !validated && <div style={{ fontSize: 12.5, color: MUT, lineHeight: 1.5 }}>{gridView ? "" : <>Touche un joueur pour voir le détail de ses séances{canCorr ? " et corriger" : ""}. </>}Barème : {eur(data.bareme && data.bareme.presence)} par mois au prorata · {eur(data.bareme && data.bareme.victoire)} par victoire · absence d'un joueur blessé comptée comme {data.bareme && data.bareme.excuse === "Séance non comptée" ? "séance non comptée" : "une absence"}.{canParam && <> <button onClick={() => setBareme(true)} style={{ background: "none", border: "none", padding: 0, color: "#1B5E9B", textDecoration: "underline", cursor: "pointer", font: "inherit", fontWeight: 700 }}>Modifier le barème</button></>}</div>}
+      {data && !validated && <div style={{ fontSize: 12.5, color: MUT, lineHeight: 1.5 }}>{gridView ? "" : <>Touche un joueur pour voir le détail de ses séances{canCorr ? " et corriger" : ""}. </>}Barème : {eur(data.bareme && data.bareme.presence)} par mois au prorata · {eur(data.bareme && data.bareme.victoire)} par victoire · {eur(data.bareme && data.bareme.nul)} par nul{data.bareme && data.bareme.classement ? " (si " + (data.bareme.classement === 1 ? "1er" : "dans les " + data.bareme.classement + " premiers") + " à l'issue du match)" : ""} · absence d'un joueur blessé comptée comme {data.bareme && data.bareme.excuse === "Séance non comptée" ? "séance non comptée" : "une absence"}.{canParam && <> <button onClick={() => setBareme(true)} style={{ background: "none", border: "none", padding: 0, color: "#1B5E9B", textDecoration: "underline", cursor: "pointer", font: "inherit", fontWeight: 700 }}>Modifier le barème</button></>}</div>}
       {bareme && data && <BaremeForm team={team} b={data.bareme} onClose={() => setBareme(false)} onDone={async () => { setBareme(false); dbForget("Équipes"); await load(); }} />}
 
       {detail && <PlayerDetail row={detail} data={data} validated={validated} canCorr={canCorr} onClose={() => setDetail(null)} onChanged={async () => { const j = detail.joueur; setDetail(null); try { const nd = await primesApi({ action: "month", teamId, month }); setData(nd); const r = (nd.lines || []).find((x) => x.joueur === j); if (r && nd.status !== "Validé") setDetail(r); } catch (e) { await load(); } }} onExtra={() => { setExtra({ joueurId: detail.joueur }); setDetail(null); }} />}
@@ -491,15 +492,46 @@ function PlayerDetail({ row, data, validated, canCorr, onClose, onChanged, onExt
   </Sheet>;
 }
 
+// Matchs gagnés / nuls du mois : prime de match accordée selon le classement à l'issue du match (si l'équipe a un classement requis).
+const rangTxt = (n) => n ? n + (n === 1 ? "er" : "e") : "";
+function MatchPrimes({ data, validated, canEdit, onChanged }) {
+  const b = data.bareme || {};
+  const [busy, setBusy] = useState(null);
+  const list = ((validated ? (data.detail && data.detail.seances) : data.seances) || []).filter((s) => s.type === "Match" && s.statut === "Pointée" && /^(Victoire|Nul|Match nul)$/.test(s.resultat || ""))
+    .sort((x, y) => String(x.date).localeCompare(String(y.date)));
+  if (!b.classement || !list.length) return null;
+  const todo = list.filter((s) => !s.classement).length;
+  const setRang = async (s, v) => { setBusy(s.id); try { await primesApi({ action: "classement", seanceId: s.id, rang: v === "" ? null : Number(v) }); await onChanged(); } catch (e) { alert(e.message); } setBusy(null); };
+  return <div className="card" style={{ borderLeft: "4px solid " + (todo && !validated ? RED : YELLOW), display: "flex", flexDirection: "column", gap: 8 }}>
+    <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+      <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: ".06em", color: todo && !validated ? "#9E1B1B" : "#6B4A00", flex: 1 }}>PRIMES DE MATCH · CLASSEMENT À L'ISSUE DU MATCH</div>
+      <span style={{ fontSize: 12.5, color: MUT }}>Prime si {b.classement === 1 ? "1er" : "1er à " + rangTxt(b.classement)} · {eur(b.victoire)} la victoire · {eur(b.nul)} le nul</span>
+    </div>
+    {list.map((s) => { const win = s.resultat === "Victoire", ok = s.classement ? s.classement <= b.classement : null;
+      return <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 10px", background: "#F7F8FA", borderRadius: 12 }}>
+        <span style={{ width: 26, height: 26, borderRadius: 7, display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13, background: win ? "#2E7D46" : "#F2C318", color: win ? "#fff" : "#111", flex: "0 0 auto" }}>{win ? "V" : "N"}</span>
+        <span style={{ flex: "1 1 150px", fontSize: 13.5, minWidth: 0 }}><b>{fmtDate(s.date)}</b>{s.adversaire ? " · " + s.adversaire : ""}{s.score ? " · " + s.score : ""}</span>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: "#3A3F47" }}>Classement
+          {canEdit ? <select aria-label={"Classement après le match du " + fmtDate(s.date)} className="sel" disabled={busy === s.id} value={s.classement || ""} onChange={(e) => setRang(s, e.target.value)} style={{ width: "auto", padding: "6px 8px", borderColor: s.classement ? BORDER : RED }}>
+            <option value="">À renseigner</option>{Array.from({ length: 16 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{rangTxt(n)}</option>)}
+          </select> : <b>{s.classement ? rangTxt(s.classement) : "—"}</b>}
+        </label>
+        {ok === null ? <Chip bg="#FDECEC" fg="#9E1B1B">À confirmer</Chip> : ok ? <Chip bg="#E7F4EA" fg="#1F5C30">Prime : {eur(win ? b.victoire : b.nul)}</Chip> : <Chip bg="#EEF0F3" fg="#3A3F47">Pas de prime</Chip>}
+      </div>; })}
+    {!validated && <div style={{ fontSize: 12.5, color: MUT }}>{todo ? "Indique le classement de l'équipe à l'issue de chaque match gagné ou nul : c'est obligatoire avant de valider le mois." : "Classements confirmés : les primes de match sont calculées en conséquence."}</div>}
+  </div>;
+}
+
 // Barème de l'équipe (droit Paramétrer) : s'applique à tous les mois pas encore validés ; les mois validés restent figés.
 function BaremeForm({ team, b, onClose, onDone }) {
-  const [form, setForm] = useState({ pp: String((b && b.presence) ?? ""), pv: String((b && b.victoire) ?? ""), exc: (b && b.excuse) || "Absence" });
+  const [form, setForm] = useState({ pp: String((b && b.presence) ?? ""), pv: String((b && b.victoire) ?? ""), pn: b && !b.nulAuto ? String(b.nul ?? "") : "", rk: b && b.classement ? String(b.classement) : "", exc: (b && b.excuse) || "Absence" });
   const [busy, setBusy] = useState(false);
   const num = (x) => Number(String(x).replace(",", "."));
   const save = async () => {
     if (!(num(form.pp) >= 0) || !(num(form.pv) >= 0) || form.pp === "" || form.pv === "") return alert("Indique deux montants (0 si aucune prime).");
+    if (form.pn !== "" && !(num(form.pn) >= 0)) return alert("Montant du match nul invalide.");
     setBusy(true);
-    try { await db({ action: "update", table: "Équipes", recordId: team.id, fields: { "Prime présence": num(form.pp), "Prime victoire": num(form.pv), "Excusé compte comme": form.exc } }); await onDone(); }
+    try { await db({ action: "update", table: "Équipes", recordId: team.id, fields: { "Prime présence": num(form.pp), "Prime victoire": num(form.pv), "Prime nul": form.pn === "" ? null : num(form.pn), "Classement requis": form.rk === "" ? null : Number(form.rk), "Excusé compte comme": form.exc } }); await onDone(); }
     catch (e) { alert(e.message); setBusy(false); }
   };
   return <Sheet title={"Barème des primes · " + (f(team, "Nom") || "")} onClose={onClose}>
@@ -507,7 +539,12 @@ function BaremeForm({ team, b, onClose, onDone }) {
       <div style={{ flex: "1 1 140px" }}><label className="lbl" htmlFor="bm-pp">Prime de présence (€ par mois, au prorata)</label><input id="bm-pp" className="inp" inputMode="decimal" value={form.pp} onChange={(e) => setForm({ ...form, pp: e.target.value })} /></div>
       <div style={{ flex: "1 1 140px" }}><label className="lbl" htmlFor="bm-pv">Prime de victoire (€ par victoire)</label><input id="bm-pv" className="inp" inputMode="decimal" value={form.pv} onChange={(e) => setForm({ ...form, pv: e.target.value })} /></div>
     </div>
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+      <div style={{ flex: "1 1 220px" }}><label className="lbl" htmlFor="bm-pn">Prime de match nul (€)</label><input id="bm-pn" className="inp" inputMode="decimal" value={form.pn} placeholder={"½ victoire : " + eur(num(form.pv) / 2 || 0)} onChange={(e) => setForm({ ...form, pn: e.target.value })} /></div>
+      <div style={{ flex: "1 1 220px" }}><label className="lbl" htmlFor="bm-rk">Classement exigé à l'issue du match</label><select id="bm-rk" className="sel" value={form.rk} onChange={(e) => setForm({ ...form, rk: e.target.value })}><option value="">Pas de condition</option><option value="1">1er au classement</option>{[2, 3, 4, 5].map((n) => <option key={n} value={n}>{"1er à " + n + "e"}</option>)}</select></div>
+    </div>
     <div><label className="lbl" htmlFor="bm-exc">Un joueur blessé et absent compte comme</label><select id="bm-exc" className="sel" value={form.exc} onChange={(e) => setForm({ ...form, exc: e.target.value })}><option value="Absence">Une absence</option><option value="Séance non comptée">Une séance non comptée</option></select></div>
+    {form.rk && <div style={{ fontSize: 12.5, color: "#3A3F47" }}>Avec cette condition, le classement à l'issue de chaque match gagné ou nul sera demandé dans Primes ; il est obligatoire avant de valider le mois.</div>}
     <div style={{ fontSize: 12.5, color: MUT }}>Le nouveau barème s'applique à tous les mois qui ne sont pas encore validés. Les mois déjà validés ne bougent pas : pour eux, passe par une régularisation.</div>
     <div style={{ display: "flex", gap: 8 }}><button className="btn btn-red" disabled={busy} onClick={save}>Enregistrer</button><button className="btn btn-ghost" onClick={onClose}>Annuler</button></div>
   </Sheet>;
@@ -529,7 +566,7 @@ function AmountForm({ row, data, onClose, onDone }) {
     catch (e) { alert(e.message); setBusy(false); }
   };
   return <Sheet title={"Modifier le montant · " + row.nom} onClose={onClose}>
-    <div style={{ fontSize: 13.5, color: "#3A3F47" }}>Montant calculé : <b>{eur(row.total)}</b> <span style={{ color: MUT }}>(présence {eur(row.primePresence)} · victoires {eur(row.primeVictoire)}{row.extra ? " · autres " + eur(row.extra) : ""})</span></div>
+    <div style={{ fontSize: 13.5, color: "#3A3F47" }}>Montant calculé : <b>{eur(row.total)}</b> <span style={{ color: MUT }}>(présence {eur(row.primePresence)} · matchs {eur(row.primeVictoire)}{row.extra ? " · autres " + eur(row.extra) : ""})</span></div>
     <div><label className="lbl" htmlFor="am-v">Nouveau montant pour {monthLabel(data.month)} (€)</label><input id="am-v" className="inp" inputMode="decimal" autoFocus value={val} onChange={(e) => setVal(e.target.value)} style={{ fontSize: 20, fontWeight: 800 }} /></div>
     {val !== "" && target >= 0 && delta !== 0 && <div style={{ fontSize: 13, fontWeight: 700, color: delta > 0 ? "#1F5C30" : "#9E1B1B" }}>Écart : {delta > 0 ? "+" : ""}{eur(delta)}, enregistré comme une régularisation sur ce mois.</div>}
     <div><label className="lbl" htmlFor="am-m">Motif (obligatoire, visible au journal)</label><input id="am-m" className="inp" value={motif} onChange={(e) => setMotif(e.target.value)} placeholder="ex. Décision du directeur sportif" /></div>
