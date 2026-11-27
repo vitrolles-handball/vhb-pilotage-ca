@@ -6,7 +6,7 @@ import { PlayerCard } from "./Fiche.jsx";
 import { db, dbForget, f, RED, YELLOW, BLACK, TEXT, MUT, BORDER, OK } from "./App.jsx";
 
 // Croix de pharmacie (blessé).
-const PCross = ({ s = 20 }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" style={{ display: "block" }}><path d="M8.5 2.5h7v6h6v7h-6v6h-7v-6h-6v-7h6z" fill="currentColor" /></svg>;
+const PCross = ({ s = 20 }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" style={{ display: "inline-block", verticalAlign: "-2px", flex: "0 0 auto" }}><path d="M8.5 2.5h7v6h6v7h-6v6h-7v-6h-6v-7h6z" fill="currentColor" /></svg>;
 
 const has = (rights, r) => (rights || []).includes("*") || (rights || []).includes(r);
 export const PRIMES_RIGHTS = ["corr", "valid", "param", "compta"];
@@ -263,7 +263,8 @@ export function PrimesView({ rights, teams, users, initialTeam, onOpenSeance, vi
   const [cardOf, setCardOf] = useState(null);
   const [payView, setPayView] = useState(false);
   const canPay = ["compta", "valid", "param"].some((r) => has(rights, r));
-  const canCorr = has(rights, "corr"), canValid = has(rights, "valid");
+  const canCorr = has(rights, "corr"), canValid = has(rights, "valid"), canParam = has(rights, "param");
+  const [bareme, setBareme] = useState(false);
   const narrow = useNarrow();
   const [ref, setRef] = useState({ users: users || [], players: [] });
   useEffect(() => { Promise.all([db({ action: "list", table: "Utilisateurs" }), db({ action: "list", table: "Joueurs" })]).then(([u, p]) => setRef({ users: u.records || [], players: p.records || [] })).catch(() => {}); }, []);
@@ -424,7 +425,8 @@ export function PrimesView({ rights, teams, users, initialTeam, onOpenSeance, vi
           {!data.canValidate && <span style={{ fontSize: 12.5, color: MUT }}>{(data.blockers || []).join(" ")}</span>}
         </div>}
       </div>}
-      {data && !validated && <div style={{ fontSize: 12.5, color: MUT, lineHeight: 1.5 }}>{gridView ? "" : <>Touche un joueur pour voir le détail de ses séances{canCorr ? " et corriger" : ""}. </>}Barème : {eur(data.bareme && data.bareme.presence)} par mois au prorata · {eur(data.bareme && data.bareme.victoire)} par victoire · absence d'un joueur blessé comptée comme {data.bareme && data.bareme.excuse === "Séance non comptée" ? "séance non comptée" : "une absence"}.</div>}
+      {data && !validated && <div style={{ fontSize: 12.5, color: MUT, lineHeight: 1.5 }}>{gridView ? "" : <>Touche un joueur pour voir le détail de ses séances{canCorr ? " et corriger" : ""}. </>}Barème : {eur(data.bareme && data.bareme.presence)} par mois au prorata · {eur(data.bareme && data.bareme.victoire)} par victoire · absence d'un joueur blessé comptée comme {data.bareme && data.bareme.excuse === "Séance non comptée" ? "séance non comptée" : "une absence"}.{canParam && <> <button onClick={() => setBareme(true)} style={{ background: "none", border: "none", padding: 0, color: "#1B5E9B", textDecoration: "underline", cursor: "pointer", font: "inherit", fontWeight: 700 }}>Modifier le barème</button></>}</div>}
+      {bareme && data && <BaremeForm team={team} b={data.bareme} onClose={() => setBareme(false)} onDone={async () => { setBareme(false); dbForget("Équipes"); await load(); }} />}
 
       {detail && <PlayerDetail row={detail} data={data} validated={validated} canCorr={canCorr} onClose={() => setDetail(null)} onChanged={async () => { const j = detail.joueur; setDetail(null); try { const nd = await primesApi({ action: "month", teamId, month }); setData(nd); const r = (nd.lines || []).find((x) => x.joueur === j); if (r && nd.status !== "Validé") setDetail(r); } catch (e) { await load(); } }} onExtra={() => { setExtra({ joueurId: detail.joueur }); setDetail(null); }} />}
       {extra && <ExtraForm teamId={teamId} month={validated ? shiftMonth(month, 1) : month} rows={rows} preset={extra.joueurId} validated={validated} onClose={() => setExtra(null)} onDone={async (m) => { setExtra(null); if (m !== month) setMonth(m); else await load(); }} />}
@@ -436,6 +438,7 @@ export function PrimesView({ rights, teams, users, initialTeam, onOpenSeance, vi
 
 function PlayerDetail({ row, data, validated, canCorr, onClose, onChanged, onExtra }) {
   const [busyId, setBusyId] = useState(null);
+  const [amount, setAmount] = useState(false);
   const [card, setCard] = useState(false);
   const seances = validated ? [] : (data.seances || []);
   const stOf = (sid) => ((row.detail || []).find((x) => x.s === sid) || {}).st;
@@ -456,9 +459,11 @@ function PlayerDetail({ row, data, validated, canCorr, onClose, onChanged, onExt
     try { await primesApi({ action: "deleteExtra", lineId: x.id }); await onChanged(); } catch (e) { alert(e.message); }
   };
   const TONE = { "Présent": ["#E7F4EA", "#1F5C30"], "Excusé": ["#E3EEFB", "#1B4F9B"], "Absent": ["#FDECEC", "#9E1B1B"] };
+  if (amount) return <AmountForm row={row} data={data} onClose={() => setAmount(false)} onDone={async () => { setAmount(false); await onChanged(); }} />;
   return <Sheet title={row.nom} onClose={onClose} wide>
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
       <Chip>{row.statut}</Chip><Chip>{row.presences}/{row.seances} · {row.seances ? pct(row.taux) : "—"}</Chip><Chip bg="#FFF6D6" fg="#6B4A00">Total {eur(row.total)}</Chip>
+      {canCorr && !validated && <button className="btn btn-ghost" onClick={() => setAmount(true)} style={{ minHeight: 34, fontSize: 12.5, marginLeft: "auto" }}><i className="ti ti-pencil" aria-hidden="true" />Modifier le montant</button>}
     </div>
     {!validated && <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {seances.filter((s) => s.compte && s.statut === "Pointée" && stOf(s.id)).map((s) => { const st = stOf(s.id); return <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "#F7F8FA", borderRadius: 12 }}>
@@ -483,6 +488,52 @@ function PlayerDetail({ row, data, validated, canCorr, onClose, onChanged, onExt
       {canCorr && <button className="btn btn-ghost" onClick={onExtra}><i className="ti ti-plus" aria-hidden="true" />Ajouter une prime ou une régularisation</button>}
     </div>
     {card && <PlayerCard joueurId={row.joueur} backLabel="Retour" onClose={() => setCard(false)} />}
+  </Sheet>;
+}
+
+// Barème de l'équipe (droit Paramétrer) : s'applique à tous les mois pas encore validés ; les mois validés restent figés.
+function BaremeForm({ team, b, onClose, onDone }) {
+  const [form, setForm] = useState({ pp: String((b && b.presence) ?? ""), pv: String((b && b.victoire) ?? ""), exc: (b && b.excuse) || "Absence" });
+  const [busy, setBusy] = useState(false);
+  const num = (x) => Number(String(x).replace(",", "."));
+  const save = async () => {
+    if (!(num(form.pp) >= 0) || !(num(form.pv) >= 0) || form.pp === "" || form.pv === "") return alert("Indique deux montants (0 si aucune prime).");
+    setBusy(true);
+    try { await db({ action: "update", table: "Équipes", recordId: team.id, fields: { "Prime présence": num(form.pp), "Prime victoire": num(form.pv), "Excusé compte comme": form.exc } }); await onDone(); }
+    catch (e) { alert(e.message); setBusy(false); }
+  };
+  return <Sheet title={"Barème des primes · " + (f(team, "Nom") || "")} onClose={onClose}>
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+      <div style={{ flex: "1 1 140px" }}><label className="lbl" htmlFor="bm-pp">Prime de présence (€ par mois, au prorata)</label><input id="bm-pp" className="inp" inputMode="decimal" value={form.pp} onChange={(e) => setForm({ ...form, pp: e.target.value })} /></div>
+      <div style={{ flex: "1 1 140px" }}><label className="lbl" htmlFor="bm-pv">Prime de victoire (€ par victoire)</label><input id="bm-pv" className="inp" inputMode="decimal" value={form.pv} onChange={(e) => setForm({ ...form, pv: e.target.value })} /></div>
+    </div>
+    <div><label className="lbl" htmlFor="bm-exc">Un joueur blessé et absent compte comme</label><select id="bm-exc" className="sel" value={form.exc} onChange={(e) => setForm({ ...form, exc: e.target.value })}><option value="Absence">Une absence</option><option value="Séance non comptée">Une séance non comptée</option></select></div>
+    <div style={{ fontSize: 12.5, color: MUT }}>Le nouveau barème s'applique à tous les mois qui ne sont pas encore validés. Les mois déjà validés ne bougent pas : pour eux, passe par une régularisation.</div>
+    <div style={{ display: "flex", gap: 8 }}><button className="btn btn-red" disabled={busy} onClick={save}>Enregistrer</button><button className="btn btn-ghost" onClick={onClose}>Annuler</button></div>
+  </Sheet>;
+}
+
+// Modifier le montant d'un joueur sur un mois ouvert : on enregistre l'écart comme une régularisation (tracée, avec motif).
+function AmountForm({ row, data, onClose, onDone }) {
+  const [val, setVal] = useState(String(row.total).replace(".", ","));
+  const [motif, setMotif] = useState("");
+  const [busy, setBusy] = useState(false);
+  const target = Math.round(Number(String(val).replace(",", ".")) * 100) / 100;
+  const delta = Math.round((target - row.total) * 100) / 100;
+  const save = async () => {
+    if (!(target >= 0) || val === "") return alert("Indique le nouveau montant.");
+    if (!delta) return onClose();
+    if (!motif.trim()) return alert("Le motif est obligatoire.");
+    setBusy(true);
+    try { await primesApi({ action: "extra", teamId: data.teamId, joueurId: row.joueur, month: data.month, type: "Régularisation", montant: delta, motif: "Montant modifié (" + eur(row.total) + " → " + eur(target) + ") · " + motif.trim() }); await onDone(); }
+    catch (e) { alert(e.message); setBusy(false); }
+  };
+  return <Sheet title={"Modifier le montant · " + row.nom} onClose={onClose}>
+    <div style={{ fontSize: 13.5, color: "#3A3F47" }}>Montant calculé : <b>{eur(row.total)}</b> <span style={{ color: MUT }}>(présence {eur(row.primePresence)} · victoires {eur(row.primeVictoire)}{row.extra ? " · autres " + eur(row.extra) : ""})</span></div>
+    <div><label className="lbl" htmlFor="am-v">Nouveau montant pour {monthLabel(data.month)} (€)</label><input id="am-v" className="inp" inputMode="decimal" autoFocus value={val} onChange={(e) => setVal(e.target.value)} style={{ fontSize: 20, fontWeight: 800 }} /></div>
+    {val !== "" && target >= 0 && delta !== 0 && <div style={{ fontSize: 13, fontWeight: 700, color: delta > 0 ? "#1F5C30" : "#9E1B1B" }}>Écart : {delta > 0 ? "+" : ""}{eur(delta)}, enregistré comme une régularisation sur ce mois.</div>}
+    <div><label className="lbl" htmlFor="am-m">Motif (obligatoire, visible au journal)</label><input id="am-m" className="inp" value={motif} onChange={(e) => setMotif(e.target.value)} placeholder="ex. Décision du directeur sportif" /></div>
+    <div style={{ display: "flex", gap: 8 }}><button className="btn btn-red" disabled={busy} onClick={save}>Enregistrer</button><button className="btn btn-ghost" onClick={onClose}>Annuler</button></div>
   </Sheet>;
 }
 

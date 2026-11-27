@@ -7,7 +7,7 @@ export { useBackClose };
 import { db, f, RED, YELLOW, BLACK, TEXT, MUT, BORDER, OK } from "./App.jsx";
 
 // Croix de pharmacie (blessé).
-const PCross = ({ s = 20 }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" style={{ display: "block" }}><path d="M8.5 2.5h7v6h6v7h-6v6h-7v-6h-6v-7h6z" fill="currentColor" /></svg>;
+const PCross = ({ s = 20 }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" style={{ display: "inline-block", verticalAlign: "-2px", flex: "0 0 auto" }}><path d="M8.5 2.5h7v6h6v7h-6v6h-7v-6h-6v-7h6z" fill="currentColor" /></svg>;
 
 export const POSTES = ["Gardien", "Ailier gauche", "Arrière gauche", "Demi-centre", "Arrière droit", "Ailier droit", "Pivot"];
 export const GbChip = () => <span title="Gardien de but" style={{ fontSize: 11, fontWeight: 800, padding: "2px 7px", borderRadius: 8, background: BLACK, color: "#fff", marginLeft: 8, verticalAlign: "2px", letterSpacing: ".04em" }}>GB</span>;
@@ -41,7 +41,7 @@ const capit = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const MOIS_CAP = (m) => capit(MOIS_LONG[Number(String(m).slice(5, 7)) - 1]);
 const shortFr = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 
-export function PlayerCard({ joueurId, teamId, backLabel, onClose, onPoste }) {
+export function PlayerCard({ joueurId, teamId, backLabel, onClose, onPoste, onChanged }) {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
   const [tid, setTid] = useState(teamId || null);
@@ -49,6 +49,20 @@ export function PlayerCard({ joueurId, teamId, backLabel, onClose, onPoste }) {
   const back = useBackClose(onClose);
   const [poste, setPoste] = useState("");
   const [posteBusy, setPosteBusy] = useState(false);
+  const [mBusy, setMBusy] = useState(false);
+  const pname = d ? d.joueur.prenom + " " + d.joueur.nom : "";
+  const manage = async (action) => {
+    if (action === "archive" && !confirm("Archiver " + pname + " ?\n\nIl sort de ses équipes dès aujourd'hui (il n'apparaît plus au pointage ni dans les effectifs). Ses présences et ses primes passées sont gardées. Tu pourras le réactiver plus tard.")) return;
+    if (action === "delete" && !confirm("Supprimer définitivement " + pname + " ?\n\nIl n'a aucun pointage ni aucune prime : il sera effacé de l'appli. Cette action ne peut pas être annulée.")) return;
+    setMBusy(true);
+    try {
+      await api({ action, joueurId });
+      if (onChanged) await onChanged();
+      if (action === "delete") { onClose(); return; }
+      setD(await api({ action: "fiche", joueurId }));
+    } catch (e) { alert(e.message); }
+    setMBusy(false);
+  };
   useEffect(() => { if (d) setPoste(d.joueur.poste || ""); }, [d]);
   const savePoste = async (v) => {
     const old = poste; setPoste(v); setPosteBusy(true);
@@ -115,6 +129,11 @@ export function PlayerCard({ joueurId, teamId, backLabel, onClose, onPoste }) {
       {err && <div style={{ ...card, color: "#9E1B1B" }}>{err}</div>}
       {!d && !err && <div style={{ ...card, color: MUT }}>Chargement de la fiche…</div>}
       {d && <>
+        {d.joueur.archive && <div role="status" style={{ ...card, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", borderLeft: "4px solid #6B7079" }}>
+          <i className="ti ti-archive" aria-hidden="true" style={{ fontSize: 22, color: "#3A3F47" }} />
+          <span style={{ flex: "1 1 200px" }}><b>Joueur archivé le {shortFr(d.joueur.archive)}</b><span style={{ display: "block", fontSize: 13, color: MUT }}>Il n'apparaît plus au pointage ni dans les effectifs. Son historique est gardé.</span></span>
+          {d.canManage && <button className="btn btn-dark" disabled={mBusy} onClick={() => manage("unarchive")}><i className="ti ti-arrow-back-up" aria-hidden="true" />Réactiver</button>}
+        </div>}
         {teams.length > 1 && <div role="group" aria-label="Équipe" style={{ display: "inline-flex", gap: 4, background: "#E6E8EC", borderRadius: 30, padding: 4, alignSelf: "flex-start", flexWrap: "wrap" }}>
           {teams.map((x) => <button key={x.teamId} aria-pressed={x.teamId === t.teamId} onClick={() => setTid(x.teamId)} style={{ minHeight: 36, padding: "0 14px", border: "none", borderRadius: 30, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 800, background: x.teamId === t.teamId ? BLACK : "transparent", color: x.teamId === t.teamId ? "#fff" : "#3A3F47" }}>{x.nom}</button>)}
         </div>}
@@ -197,7 +216,7 @@ export function PlayerCard({ joueurId, teamId, backLabel, onClose, onPoste }) {
           </div>
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 12, fontSize: 12.5, color: "#3A3F47" }}>
             {[["#2E7D46", "Entraînement"], ["#F2C318", "Match joué"], ["#D93B30", "Absent"]].map(([c, l]) => <span key={l} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 4, background: c }} />{l}</span>)}
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><PCross s={12} />Blessé</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ color: "#2E7D46" }}><PCross s={13} /></span>Blessé</span>
           </div>
           {!cur10.length && <div style={{ fontSize: 13, color: MUT, marginTop: 8 }}>Aucune séance pointée pour l'instant.</div>}
         </div>
@@ -228,6 +247,14 @@ export function PlayerCard({ joueurId, teamId, backLabel, onClose, onPoste }) {
             <Chip>{l.valide ? l.paiement : "Mois ouvert"}</Chip>
           </div>)}
         </div>}
+        {d.canManage && !d.joueur.archive && <div style={card}>
+          <H>Gérer le joueur</H>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button className="btn btn-ghost" disabled={mBusy} onClick={() => manage("archive")}><i className="ti ti-archive" aria-hidden="true" />Archiver le joueur</button>
+            {!d.joueur.history && <button className="btn btn-ghost" disabled={mBusy} onClick={() => manage("delete")} style={{ color: "#9E1B1B" }}><i className="ti ti-trash" aria-hidden="true" />Supprimer définitivement</button>}
+          </div>
+          <div style={{ fontSize: 12.5, color: MUT, marginTop: 8, lineHeight: 1.5 }}>{d.joueur.history ? "Archiver : le joueur quitte ses équipes mais ses présences et ses primes restent. Il a déjà un historique, il ne peut donc pas être supprimé." : "Archiver : le joueur quitte ses équipes, on peut le réactiver. Supprimer : il est effacé (possible car il n'a encore aucun pointage ni aucune prime)."}</div>
+        </div>}
       </>}
     </div>
   </div>, document.body);
@@ -254,7 +281,8 @@ function PendingPlayers({ rows, onDone }) {
   </div>;
 }
 
-export function RosterView({ teams, efx, players, initialTeam, onManage, canValidate, onValidated }) {
+export function RosterView({ teams, efx, players, initialTeam, onManage, canValidate, onValidated, onChanged }) {
+  const [showArch, setShowArch] = useState(false);
   const [teamId, setTeamId] = useState(() => initialTeam || (teams[0] || {}).id);
   const [month, setMonth] = useState(thisMonth);
   const [data, setData] = useState(null);
@@ -275,7 +303,11 @@ export function RosterView({ teams, efx, players, initialTeam, onManage, canVali
   const roster = efx.filter((e) => (f(e, "Équipe") || []).includes(teamId) && (!f(e, "Sortie") || f(e, "Sortie") >= month + "-01"))
     .map((e) => { const p = players.find((x) => x.id === (f(e, "Joueur") || [])[0]); return p && { id: p.id, nom: ((f(p, "Prénom") || "") + " " + (f(p, "Nom") || "")).trim(), tri: norm(f(p, "Nom")) + " " + norm(f(p, "Prénom")), statut: f(e, "Statut") || "Effectif", poste: posteOv[p.id] !== undefined ? posteOv[p.id] : (f(p, "Poste") || ""), futur: f(e, "Entrée") && f(e, "Entrée") > today, ef: e.id, aValider: !!f(e, "À valider"), entree: f(e, "Entrée") || "" }; })
     .filter(Boolean);
-  const seen = new Set(); const rows = roster.filter((r) => !seen.has(r.id) && seen.add(r.id))
+  // Joueurs archivés : retirés de la liste (on les retrouve en bas, pour les réactiver).
+  const archOf = (id) => f(players.find((x) => x.id === id), "Archivé le");
+  const archived = players.filter((p) => f(p, "Archivé le") && efx.some((e) => (f(e, "Équipe") || []).includes(teamId) && (f(e, "Joueur") || [])[0] === p.id))
+    .map((p) => ({ id: p.id, nom: ((f(p, "Prénom") || "") + " " + (f(p, "Nom") || "")).trim(), le: f(p, "Archivé le") })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  const seen = new Set(); const rows = roster.filter((r) => !archOf(r.id)).filter((r) => !seen.has(r.id) && seen.add(r.id))
     .map((r) => ({ ...r, a: data && (data.lines || []).find((l) => l.joueur === r.id) }))
     .filter((r) => !q || norm(r.nom).includes(norm(q)))
     .sort((x, y) => sort === "taux" ? ((x.a ? x.a.taux : -1) - (y.a ? y.a.taux : -1)) : x.tri.localeCompare(y.tri, "fr"));
@@ -317,8 +349,12 @@ export function RosterView({ teams, efx, players, initialTeam, onManage, canVali
       </button>)}
       </React.Fragment>)}
       {!rows.length && <div className="card" style={{ color: MUT }}>{q ? "Aucun joueur ne correspond." : "Aucun joueur dans cette équipe." + (onManage ? " Ajoute-les avec « Ajouter ou modifier des joueurs »." : "")}</div>}
+      {archived.length > 0 && <div style={{ paddingTop: 6 }}>
+        <button onClick={() => setShowArch(!showArch)} aria-expanded={showArch} style={{ background: "none", border: "none", padding: "6px 2px", cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, color: "#3A3F47", display: "inline-flex", alignItems: "center", gap: 6 }}><i className={"ti " + (showArch ? "ti-chevron-down" : "ti-chevron-right")} aria-hidden="true" /><i className="ti ti-archive" aria-hidden="true" />Joueurs archivés ({archived.length})</button>
+        {showArch && <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>{archived.map((a) => <button key={a.id} className="card" onClick={() => setOpen(a.id)} style={{ display: "flex", alignItems: "center", gap: 10, textAlign: "left", border: "none", borderLeft: "4px solid #B4B8BE", cursor: "pointer", fontFamily: "inherit", padding: "10px 14px", opacity: .85 }}><span style={{ flex: 1, fontWeight: 700 }}>{a.nom}</span><span style={{ fontSize: 12.5, color: MUT }}>archivé le {shortFr(a.le)}</span></button>)}</div>}
+      </div>}
     </div>
     <div style={{ fontSize: 12.5, color: MUT }}>Touche un joueur pour ouvrir sa fiche : assiduité de la saison, dernières séances{" "}et primes pour les personnes qui y ont accès.</div>
-    {open && <PlayerCard joueurId={open} teamId={teamId} backLabel={"Effectif " + (f(teams.find((t) => t.id === teamId), "Nom") || "")} onClose={() => setOpen(null)} onPoste={(id, v) => setPosteOv((o) => ({ ...o, [id]: v }))} />}
+    {open && <PlayerCard joueurId={open} teamId={teamId} backLabel={"Effectif " + (f(teams.find((t) => t.id === teamId), "Nom") || "")} onClose={() => setOpen(null)} onPoste={(id, v) => setPosteOv((o) => ({ ...o, [id]: v }))} onChanged={onChanged} />}
   </div>;
 }

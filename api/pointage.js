@@ -186,6 +186,8 @@ export default async function handler(req, res) {
         const mine = effIds.length ? (await getByIds(T_E, effIds)).filter((e) => ((e.fields || {})["Équipe"] || []).includes(team)) : [];
         const open = mine.find((e) => { const x = e.fields || {}; return (!x["Entrée"] || x["Entrée"] <= date) && (!x["Sortie"] || x["Sortie"] >= date); });
         if (open) { res.status(200).json({ ok: true, joueurId: pid, effectifId: open.id, already: true, statut: (open.fields || {})["Statut"] || "Effectif" }); return; }
+        // Joueur archivé qu'on rajoute : il redevient actif.
+        if ((pl.fields || {})["Archivé le"]) await at("PATCH", T_J, { records: [{ id: pid, fields: { "Archivé le": null } }] });
       } else {
         const prenom = String(b.prenom || "").trim().slice(0, 60), nom = String(b.nom || "").trim().slice(0, 60);
         if (!prenom || !nom) { res.status(400).json({ error: "Indique le prénom et le nom du joueur." }); return; }

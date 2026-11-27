@@ -15,7 +15,7 @@ import { Sheet } from "./Comms.jsx";
 import { db, dbForget, f, RED, YELLOW, BLACK, TEXT, MUT, BORDER, OK } from "./App.jsx";
 
 // Croix de pharmacie (blessé).
-const PCross = ({ s = 20 }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" style={{ display: "block" }}><path d="M8.5 2.5h7v6h6v7h-6v6h-7v-6h-6v-7h6z" fill="currentColor" /></svg>;
+const PCross = ({ s = 20 }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" style={{ display: "inline-block", verticalAlign: "-2px", flex: "0 0 auto" }}><path d="M8.5 2.5h7v6h6v7h-6v6h-7v-6h-6v-7h6z" fill="currentColor" /></svg>;
 
 const QUEUE_KEY = "vhb_pointage_attente";
 const SNAP_KEY = "vhb_sport_cache";
@@ -119,7 +119,7 @@ export default function SportSpace({ me, rights, scope, teams, view, setView }) 
   const manageUI = manage && <TeamManager key={mId + (mFocus || "")} teamId={mId} focus={mFocus} limited={scope !== "all"} rights={rights} onClose={() => { setManage(null); ["Équipes", "Staff", "Effectifs", "Rythmes", "Séances", "Joueurs"].forEach((x) => dbForget(x)); reload(); }} />;
   const onManage = canManage(rights) && d.teams.length ? (id, fo) => setManage({ id, focus: fo }) : null;
   if (view === "analyse" && !open) return <AnalyseView key={"a" + (pick || "")} teams={d.teams} d={d} initialTeam={pick} onOpenSeance={(id) => setOpen({ seanceId: id })} canImport={has(rights, "point")} call={callPointage} onReload={async () => { ["Séances", "Effectifs", "Joueurs"].forEach((x) => dbForget(x)); await reload(); }} />;
-  if (view === "joueurs") return <><RosterView key={"r" + (pick || "")} teams={d.teams} efx={d.efx} players={d.players} initialTeam={pick} onManage={onManage} canValidate={has(rights, "eff")} onValidated={() => { dbForget("Effectifs"); reload(); }} />{manageUI}</>;
+  if (view === "joueurs") return <><RosterView key={"r" + (pick || "")} teams={d.teams} efx={d.efx} players={d.players} initialTeam={pick} onManage={onManage} canValidate={has(rights, "eff")} onValidated={() => { dbForget("Effectifs"); reload(); }} onChanged={async () => { ["Effectifs", "Joueurs"].forEach((x) => dbForget(x)); await reload(); }} />{manageUI}</>;
   const banner = (d.offline || queued > 0) && <div role="status" style={{ background: "#FFF6D6", color: "#5C4600", borderRadius: 14, padding: "10px 14px", fontSize: 13, fontWeight: 700, display: "flex", gap: 8, alignItems: "center" }}>
     <i className="ti ti-wifi-off" aria-hidden="true" />
     {queued > 0 ? queued + " pointage(s) enregistré(s) sur le téléphone : envoi automatique dès le retour du réseau." : "Pas de réseau : tu vois les données de ta dernière connexion."}

@@ -3,9 +3,12 @@
 //   fiche     { joueurId }          → équipes, assiduité par mois (vs moyenne de l'équipe), dernières séances,
 //                                     primes (seulement avec un droit Primes : Corriger, Valider, Comptabilité, Paramétrer)
 //   assiduite { teamId, month }     → présences / séances / taux du mois pour chaque joueur de l'équipe (sans montants)
+//   archive   { joueurId }          → archive le joueur : il sort de ses équipes (date de sortie = la veille), historique et primes gardés
+//   unarchive { joueurId }          → le remet dans les équipes dont il était sorti à l'archivage
+//   delete    { joueurId }          → supprime le joueur, seulement s'il n'a aucun pointage ni aucune prime (sinon : archiver)
 //   saisonBilan / saisonArchive / saisonCloture → assistant de fin de saison (voir _saison.js)
 // Droits : Gérer les effectifs, Pointer, Corriger, Valider ou Comptabilité (comme la lecture des joueurs).
-import { at, getSession, canAny, seesTeam, readBody } from "./_lib.js";
+import { at, getSession, canAny, seesTeam, readBody, logAction } from "./_lib.js";
 import { computeMonth, counts, nextMonth, monthOf } from "./_primes.js";
 import { saison } from "./_saison.js";
 
@@ -47,6 +50,45 @@ export default async function handler(req, res) {
   try {
     // Assistant de fin de saison (Admin › Équipes).
     if (String(b.action || "").startsWith("saison")) { await saison(sess, b, res); return; }
+    // -------------------------------------------------------------- Archiver / réactiver / supprimer un joueur (droit Gérer les effectifs)
+    if (["archive", "unarchive", "delete"].includes(b.action)) {
+      if (!canAny(sess, ["eff"])) { res.status(403).json({ error: "Il faut le droit « Gérer les effectifs »." }); return; }
+      if (!isId(b.joueurId)) { res.status(400).json({ error: "Joueur manquant." }); return; }
+      let p; try { p = await at("GET", T("Joueurs") + "/" + b.joueurId); } catch (e) { res.status(404).json({ error: "Joueur introuvable." }); return; }
+      const name = ((fv(p, "Prénom") || "") + " " + (fv(p, "Nom") || "")).trim();
+      const efx = (fv(p, "Effectifs") || []).length ? await byIds(T("Effectifs"), fv(p, "Effectifs")) : [];
+      const teamsOf = [...new Set(efx.flatMap((e) => fv(e, "Équipe") || []))];
+      if (teamsOf.some((t) => !seesTeam(sess, t))) { res.status(403).json({ error: "Ce joueur est aussi dans une équipe qui n'est pas la tienne : demande à un responsable." }); return; }
+      const today = todayParis();
+      const yest = (() => { const d = new Date(today + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })();
+      const patchEfx = async (list) => { for (let i = 0; i < list.length; i += 10) await at("PATCH", T("Effectifs"), { records: list.slice(i, i + 10) }); };
+      if (b.action === "archive") {
+        if (fv(p, "Archivé le")) { res.status(200).json({ ok: true }); return; }
+        // Sortie la veille (le joueur n'apparaît plus au pointage dès aujourd'hui) ; une fiche entrée aujourd'hui ou plus tard sort le jour de son entrée.
+        const open = efx.filter((e) => !fv(e, "Sortie") || fv(e, "Sortie") > yest);
+        await patchEfx(open.map((e) => ({ id: e.id, fields: { "Sortie": fv(e, "Entrée") && fv(e, "Entrée") > yest ? fv(e, "Entrée") : yest } })));
+        await at("PATCH", T("Joueurs"), { records: [{ id: p.id, fields: { "Archivé le": today } }] });
+        await logAction(sess, "Joueur archivé", "Joueurs", p.id, name + " · sorti de " + open.length + " équipe(s)");
+        res.status(200).json({ ok: true }); return;
+      }
+      if (b.action === "unarchive") {
+        const at0 = fv(p, "Archivé le");
+        if (!at0) { res.status(200).json({ ok: true }); return; }
+        const prev = (() => { const d = new Date(at0 + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })();
+        const closed = efx.filter((e) => fv(e, "Sortie") && fv(e, "Sortie") >= prev && fv(e, "Sortie") <= at0);
+        await patchEfx(closed.map((e) => ({ id: e.id, fields: { "Sortie": null } })));
+        await at("PATCH", T("Joueurs"), { records: [{ id: p.id, fields: { "Archivé le": null } }] });
+        await logAction(sess, "Joueur réactivé", "Joueurs", p.id, name + " · revient dans " + closed.length + " équipe(s)");
+        res.status(200).json({ ok: true }); return;
+      }
+      // Suppression définitive : seulement sans aucun historique.
+      const nP = (fv(p, "Pointages") || []).length, nPr = (fv(p, "Primes") || []).length;
+      if (nP || nPr) { res.status(409).json({ error: name + " a déjà un historique (" + [nP ? nP + " pointage(s)" : "", nPr ? nPr + " ligne(s) de prime" : ""].filter(Boolean).join(", ") + ") : on ne peut pas le supprimer sans fausser les présences et les primes. Archive-le plutôt.", code: "history" }); return; }
+      for (let i = 0; i < efx.length; i += 10) await at("DELETE", T("Effectifs") + "?" + efx.slice(i, i + 10).map((e) => "records[]=" + e.id).join("&"));
+      await at("DELETE", T("Joueurs") + "/" + p.id);
+      await logAction(sess, "Joueur supprimé", "Joueurs", p.id, name + (fv(p, "Licence") ? " · licence " + fv(p, "Licence") : ""));
+      res.status(200).json({ ok: true }); return;
+    }
     // -------------------------------------------------------------- Assiduité d'une équipe sur un mois
     if (b.action === "assiduite") {
       if (!isId(b.teamId) || !isMonth(b.month)) { res.status(400).json({ error: "Équipe ou mois manquant." }); return; }
@@ -180,8 +222,9 @@ export default async function handler(req, res) {
       mois.sort((a, c) => String(c.periode).localeCompare(String(a.periode)));
     }
     res.status(200).json({
-      joueur: { id: p.id, nom: fv(p, "Nom") || "", prenom: fv(p, "Prénom") || "", annee: fv(p, "Année de naissance") || null, licence: fv(p, "Licence") || "", poste: fv(p, "Poste") || "" },
+      joueur: { id: p.id, nom: fv(p, "Nom") || "", prenom: fv(p, "Prénom") || "", annee: fv(p, "Année de naissance") || null, licence: fv(p, "Licence") || "", poste: fv(p, "Poste") || "", archive: fv(p, "Archivé le") || null, history: (fv(p, "Pointages") || []).length + (fv(p, "Primes") || []).length },
       canEditPoste: canAny(sess, ["eff"]) && (sess.scope === "all" || perTeam.some((x) => seesTeam(sess, x.teamId))),
+      canManage: canAny(sess, ["eff"]),
       saison: from.slice(0, 4) + "-" + (Number(from.slice(0, 4)) + 1), teams: perTeam, recent, primes, mois, today, matchStats,
     });
   } catch (e) {
