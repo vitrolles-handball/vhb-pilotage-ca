@@ -5,6 +5,9 @@ import { createPortal } from "react-dom";
 import { PlayerCard } from "./Fiche.jsx";
 import { db, dbForget, f, RED, YELLOW, BLACK, TEXT, MUT, BORDER, OK } from "./App.jsx";
 
+// Croix de pharmacie (blessé).
+const PCross = ({ s = 20 }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" style={{ display: "block" }}><path d="M8.5 2.5h7v6h6v7h-6v6h-7v-6h-6v-7h6z" fill="currentColor" /></svg>;
+
 const has = (rights, r) => (rights || []).includes("*") || (rights || []).includes(r);
 export const PRIMES_RIGHTS = ["corr", "valid", "param", "compta"];
 export const hasPrimes = (rights) => PRIMES_RIGHTS.some((r) => has(rights, r));
@@ -146,20 +149,22 @@ const PAY_TONE = { "À payer": ["#FDECEC", "#9E1B1B"], "Mis en paiement": ["#FFF
 // =====================================================================================
 
 // ---------------------------------------------------------------------------- Grille des séances (vue détaillée)
-// Joueurs en lignes, séances du mois en colonnes. Toucher une case ouvre un petit menu : Présent / Absent / Excusé (motif demandé).
-// Couleurs (partout dans l'appli) : vert = présent à l'entraînement, jaune = présent au match, rouge = absent, bleu = excusé.
-export const ABS_RED = "#D93B30", EXC_OR = "#2F6FD6";
+// Joueurs en lignes, séances du mois en colonnes. Toucher une case ouvre un petit menu : Présent / Absent, et la croix verte « Blessé ».
+// Couleurs (partout dans l'appli) : vert = présent à l'entraînement, jaune = présent au match, rouge = absent.
+// Croix verte = blessé (en plus du statut : blessé présent ou blessé absent). « E » bleu = ancienne absence excusée.
+export const ABS_RED = "#D93B30", EXC_OR = "#2F6FD6", HURT = "#2E7D46";
 export const cellStyle = (st, match) => st === "P" ? { background: match ? "#F2C318" : "#2E7D46", color: match ? "#111" : "#fff" } : st === "E" ? { background: EXC_OR, color: "#fff" } : { background: ABS_RED, color: "#fff" };
-const MOTIFS = ["Blessure", "Malade", "Travail / études", "Sélection", "Raison familiale"];
-function CellMenu({ m, onPick, onClose }) {
-  const [step, setStep] = useState("choix"); const [motif, setMotif] = useState("");
+// Petite croix verte posée sur le coin d'une case.
+export const HurtDot = ({ size = 15 }) => <span aria-hidden="true" style={{ position: "absolute", top: -5, right: -5, width: size, height: size, borderRadius: size, background: "#fff", color: HURT, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 0 1.5px " + HURT }}><PCross s={size - 5} /></span>;
+function CellMenu({ m, onPick, onHurt, onClose }) {
   useEffect(() => { const h = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, [onClose]);
   const W = 270, vw = window.innerWidth, vh = window.innerHeight;
   const left = Math.max(8, Math.min(vw - W - 8, m.rect.left + m.rect.width / 2 - W / 2));
-  const below = m.rect.bottom + 6, H = step === "choix" ? 200 : 290;
+  const below = m.rect.bottom + 6, H = 210;
   const top = below + H > vh - 8 ? Math.max(8, m.rect.top - 6 - H) : below;
   const match = m.s.type === "Match";
-  const opts = [["P", match ? "Sur la feuille (présent)" : "Présent", "✓"], ["A", match ? "Pas sur la feuille (absent)" : "Absent", "✕"], ["E", "Excusé…", "E"]];
+  const opts = [["P", match ? "Sur la feuille (présent)" : "Présent", "✓"], ["A", match ? "Pas sur la feuille (absent)" : "Absent", "✕"]];
+  const row = { display: "flex", alignItems: "center", gap: 10, padding: "7px 8px", borderRadius: 10, cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: 700, textAlign: "left", color: TEXT };
   return <>
     <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 60 }} />
     <div role="dialog" aria-label={"Présence de " + m.r.nom} style={{ position: "fixed", left, top, width: W, zIndex: 61, background: "#fff", borderRadius: 14, boxShadow: "0 12px 32px rgba(0,0,0,.22)", padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
@@ -167,31 +172,35 @@ function CellMenu({ m, onPick, onClose }) {
         <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 800, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.r.nom}</div><div style={{ fontSize: 12, color: MUT }}>{fmtDate(m.s.date)} · {match ? "Match" : (m.s.type || "Séance")}</div></div>
         <button aria-label="Fermer" onClick={onClose} style={{ border: "none", background: "#F1F2F5", borderRadius: 8, width: 28, height: 28, cursor: "pointer", fontSize: 15, fontWeight: 800, color: "#3A3F47" }}>×</button>
       </div>
-      {step === "choix" ? opts.map(([k, l, ic]) => <button key={k} onClick={() => k === "E" ? setStep("motif") : onPick(k, "")} aria-pressed={m.cur === k}
-        style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 8px", borderRadius: 10, border: "1px solid " + (m.cur === k ? "#111" : BORDER), background: m.cur === k ? "#F4F5F8" : "#fff", cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: 700, textAlign: "left", color: TEXT }}>
+      {opts.map(([k, l, ic]) => <button key={k} onClick={() => onPick(k)} aria-pressed={m.cur === k}
+        style={{ ...row, border: "1px solid " + (m.cur === k ? "#111" : BORDER), background: m.cur === k ? "#F4F5F8" : "#fff" }}>
         <span style={{ width: 24, height: 24, borderRadius: 7, display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 12.5, ...cellStyle(k, match) }}>{ic}</span><span style={{ flex: 1, minWidth: 0 }}>{l}</span>{m.cur === k && <span style={{ fontSize: 11, color: MUT, whiteSpace: "nowrap" }}>actuel</span>}
-      </button>) : <>
-        <div style={{ fontSize: 12.5, fontWeight: 800, color: EXC_OR }}>Pourquoi est-il excusé ?</div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{MOTIFS.map((x) => <button key={x} onClick={() => setMotif(x)} style={{ padding: "5px 9px", borderRadius: 20, border: "1px solid " + (motif === x ? EXC_OR : BORDER), background: motif === x ? "#E3EEFB" : "#fff", color: motif === x ? "#1B4F9B" : TEXT, fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>{x}</button>)}</div>
-        <input className="inp" autoFocus aria-label="Motif" placeholder="Ou écris le motif…" value={motif} onChange={(e) => setMotif(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && motif.trim()) onPick("E", motif.trim()); }} />
-        <div style={{ display: "flex", gap: 6 }}>
-          <button className="btn btn-ghost" onClick={() => setStep("choix")} style={{ minHeight: 36, fontSize: 13 }}>Retour</button>
-          <button className="btn" disabled={!motif.trim()} onClick={() => onPick("E", motif.trim())} style={{ minHeight: 36, fontSize: 13, flex: 1, justifyContent: "center", background: EXC_OR, color: "#fff", border: "none" }}>Excuser</button>
-        </div>
-      </>}
+      </button>)}
+      <div style={{ height: 1, background: BORDER, margin: "2px 0" }} />
+      <button onClick={() => onHurt(!m.hurt)} aria-pressed={!!m.hurt} style={{ ...row, border: "1px solid " + (m.hurt ? HURT : BORDER), background: m.hurt ? "#E7F4EA" : "#fff" }}>
+        <span style={{ width: 24, height: 24, borderRadius: 7, display: "inline-flex", alignItems: "center", justifyContent: "center", background: m.hurt ? HURT : "#fff", color: m.hurt ? "#fff" : HURT, border: "1.5px solid " + HURT }}><PCross s={13} /></span>
+        <span style={{ flex: 1, minWidth: 0 }}>{m.hurt ? "Blessé · retirer" : "Signaler blessé"}</span><span style={{ fontSize: 11, color: MUT, whiteSpace: "nowrap" }}>ne change pas le statut</span>
+      </button>
     </div>
   </>;
 }
 const ST_FULL = { P: "Présent", A: "Absent", E: "Excusé" };
-function SeancesGrid({ rows, seances, cellsOf, editable, onCell, onOpenSeance, groups }) {
+function SeancesGrid({ rows, seances, cellsOf, editable, onCell, onHurt, onOpenSeance, groups }) {
   const [busy, setBusy] = useState(null);
   const [local, setLocal] = useState({});
   const cols = [...seances].sort((a, b) => (String(a.date) + (a.heure || "")).localeCompare(String(b.date) + (b.heure || "")));
   const kind = (s) => s.statut === "Annulée" ? ["Annul.", "#B4B2A9", "#fff"] : s.type === "Match" ? ["Match", "#F2C318", BLACK] : s.type === "Stage" ? ["Stage", "#7048A8", "#fff"] : /suppl/i.test(s.type || "") ? ["Suppl.", BLACK, "#fff"] : ["Entr.", RED, "#fff"];
   const [menu, setMenu] = useState(null);
+  const [hurtLocal, setHurtLocal] = useState({});
+  const hurtOf = (r, s) => { const k = r.joueur + "|" + s.id; return k in hurtLocal ? hurtLocal[k] : (s.blesses || []).includes(r.joueur); };
   const click = (r, s, cur, ev) => {
     if (!editable || busy) return;
-    setMenu({ r, s, cur, rect: ev.currentTarget.getBoundingClientRect() });
+    setMenu({ r, s, cur, hurt: hurtOf(r, s), rect: ev.currentTarget.getBoundingClientRect() });
+  };
+  const doHurt = async (r, s, on) => {
+    const key = r.joueur + "|" + s.id; setBusy(key); setHurtLocal((o) => ({ ...o, [key]: on }));
+    try { await onHurt(r, s, on); } catch (e) { alert(e.message); setHurtLocal((o) => { const x = { ...o }; delete x[key]; return x; }); }
+    setBusy(null);
   };
   const doSet = async (r, s, next, motif) => {
     const key = r.joueur + "|" + s.id; const cur = local[key] || cellsOf(r, s); setBusy(key); setLocal((o) => ({ ...o, [key]: next }));
@@ -205,14 +214,14 @@ function SeancesGrid({ rows, seances, cellsOf, editable, onCell, onOpenSeance, g
     if (s.statut !== "Pointée") return <td key={s.id} title="Séance pas encore pointée" style={{ textAlign: "center", color: "#B8BDC4" }}>·</td>;
     if (!raw) return <td key={s.id} title="Pas dans l'effectif à cette date" style={{ textAlign: "center", color: "#C9CCD2" }}>–</td>;
     const key = r.joueur + "|" + s.id, st = local[key] || raw, match = s.type === "Match";
-    const sty = { ...cellStyle(st, match), border: "none" };
+    const sty = { ...cellStyle(st, match), border: "none" }, hurt = hurtOf(r, s);
     return <td key={s.id} style={{ padding: "4px 2px", textAlign: "center" }}>
-      <button disabled={!editable || busy === key} onClick={(ev) => click(r, s, st, ev)} aria-label={r.nom + " · " + fmtDate(s.date) + " · " + ST_FULL[st]} title={ST_FULL[st] + (editable ? " · toucher pour changer" : "")} aria-haspopup={editable ? "dialog" : undefined}
-        style={{ width: 26, height: 26, borderRadius: 7, fontFamily: "inherit", fontSize: 12.5, fontWeight: 800, cursor: editable ? "pointer" : "default", display: "inline-flex", alignItems: "center", justifyContent: "center", opacity: busy === key ? .5 : 1, ...sty }}>{st === "P" ? "✓" : st === "E" ? "E" : "✕"}</button>
+      <button disabled={!editable || busy === key} onClick={(ev) => click(r, s, st, ev)} aria-label={r.nom + " · " + fmtDate(s.date) + " · " + ST_FULL[st] + (hurt ? " · blessé" : "")} title={ST_FULL[st] + (hurt ? " · blessé" : "") + (editable ? " · toucher pour changer" : "")} aria-haspopup={editable ? "dialog" : undefined}
+        style={{ position: "relative", width: 26, height: 26, borderRadius: 7, fontFamily: "inherit", fontSize: 12.5, fontWeight: 800, cursor: editable ? "pointer" : "default", display: "inline-flex", alignItems: "center", justifyContent: "center", opacity: busy === key ? .5 : 1, ...sty }}>{st === "P" ? "✓" : st === "E" ? "E" : "✕"}{hurt && <HurtDot />}</button>
     </td>;
   };
   const stick = { position: "sticky", left: 0, zIndex: 1, background: "#fff" };
-  return <>{menu && <CellMenu key={menu.r.joueur + menu.s.id} m={menu} onClose={() => setMenu(null)} onPick={(next, motif) => { const m = menu; setMenu(null); if (next !== m.cur) doSet(m.r, m.s, next, motif); }} />}<div className="card" style={{ padding: 0, overflowX: "auto" }}>
+  return <>{menu && <CellMenu key={menu.r.joueur + menu.s.id} m={menu} onClose={() => setMenu(null)} onPick={(next) => { const m = menu; setMenu(null); if (next !== m.cur) doSet(m.r, m.s, next); }} onHurt={(on) => { const m = menu; setMenu(null); doHurt(m.r, m.s, on); }} />}<div className="card" style={{ padding: 0, overflowX: "auto" }}>
     <table style={{ borderCollapse: "separate", borderSpacing: 0, fontSize: 13, minWidth: "100%" }}>
       <thead><tr>
         <th style={{ ...stick, zIndex: 2, textAlign: "left", padding: "10px", fontSize: 11.5, color: MUT, letterSpacing: ".04em", borderBottom: "1px solid " + BORDER, minWidth: 150 }}>JOUEUR</th>
@@ -369,13 +378,15 @@ export function PrimesView({ rights, teams, users, initialTeam, onOpenSeance, vi
         <SeancesGrid groups={groups} rows={rows} editable={canCorr && !validated} onOpenSeance={onOpenSeance}
           seances={(validated ? (data.detail && data.detail.seances) : data.seances) || []}
           cellsOf={(r, sc) => validated ? (((data.detail && data.detail.cells) || {})[r.joueur] || {})[sc.id] : (((r.detail || []).find((x) => x.s === sc.id) || {}).st || "")[0]}
-          onCell={async (r, sc, next, motif, cur) => {
-            if (next === "E" && cur === "P") await primesApi({ action: "presence", seanceId: sc.id, joueurId: r.joueur, present: false });
-            if (next === "E") await primesApi({ action: "excuse", seanceId: sc.id, joueurId: r.joueur, excused: true, motif });
-            else await primesApi({ action: "presence", seanceId: sc.id, joueurId: r.joueur, present: next === "P" });
+          onCell={async (r, sc, next) => {
+            await primesApi({ action: "presence", seanceId: sc.id, joueurId: r.joueur, present: next === "P" });
+            try { setData(await primesApi({ action: "month", teamId, month })); } catch (e) {}
+          }}
+          onHurt={async (r, sc, on) => {
+            await primesApi({ action: "blesse", seanceId: sc.id, joueurId: r.joueur, on });
             try { setData(await primesApi({ action: "month", teamId, month })); } catch (e) {}
           }} />
-        <div style={{ fontSize: 12.5, color: MUT }}>{validated ? "Mois validé : la grille est en lecture seule. Une correction passe par une régularisation." : canCorr ? "Touche une case pour choisir présent, absent ou excusé (avec le motif). Chaque changement est enregistré tout de suite et tracé dans le journal. Touche une date pour ouvrir la séance." : "Lecture seule : il faut le droit « Corriger les primes » pour modifier."}{validated && !(data.detail && data.detail.cells) ? " (Détail par séance non disponible pour ce mois, validé avant l'arrivée de la grille.)" : ""}</div>
+        <div style={{ fontSize: 12.5, color: MUT }}>{validated ? "Mois validé : la grille est en lecture seule. Une correction passe par une régularisation." : canCorr ? "Touche une case pour choisir présent ou absent, ou signaler une blessure (croix verte). Chaque changement est enregistré tout de suite et tracé dans le journal. Touche une date pour ouvrir la séance." : "Lecture seule : il faut le droit « Corriger les primes » pour modifier."}{validated && !(data.detail && data.detail.cells) ? " (Détail par séance non disponible pour ce mois, validé avant l'arrivée de la grille.)" : ""}</div>
       </>}
       {data && !narrow && !gridView && <div className="card" style={{ padding: 0, overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, minWidth: 760 }}>
@@ -386,7 +397,7 @@ export function PrimesView({ rights, teams, users, initialTeam, onOpenSeance, vi
             {groups.map((g, gi) => <React.Fragment key={g.key}>
             <tr><td colSpan={validated ? 10 : 9} style={{ padding: "10px", paddingTop: gi ? 22 : 10, background: "#F4F5F8", borderLeft: "4px solid " + g.color, borderBottom: "1px solid " + BORDER, fontWeight: 800, fontSize: 14 }}>{g.label} <span style={{ fontWeight: 600, color: MUT, fontSize: 12.5 }}>· {g.rows.length} joueur{g.rows.length > 1 ? "s" : ""}{g.sub ? " · " + g.sub : ""}</span></td></tr>
             {g.rows.map((r) => <tr key={r.joueur} onClick={() => setDetail(r)} style={{ cursor: "pointer", borderBottom: "1px solid " + BORDER }}>
-              <td style={{ padding: "10px", textAlign: "left", borderLeft: "4px solid " + g.color }}><div style={{ fontWeight: 800 }}>{r.nom}</div>{r.excuses > 0 && <div style={{ fontSize: 11.5, color: MUT }}>{r.excuses} absence(s) excusée(s)</div>}</td>
+              <td style={{ padding: "10px", textAlign: "left", borderLeft: "4px solid " + g.color }}><div style={{ fontWeight: 800 }}>{r.nom}</div>{r.blesses > 0 && <div style={{ fontSize: 11.5, color: HURT, fontWeight: 700 }}>Blessé à {r.blesses} séance{r.blesses > 1 ? "s" : ""}</div>}</td>
               <td style={{ padding: 10, textAlign: "right" }}>{r.entrainements}</td>
               <td style={{ padding: 10, textAlign: "right" }}>{r.matchs}</td>
               <td style={{ padding: 10, textAlign: "right" }}>{r.presences}/{r.seances}</td>
@@ -413,7 +424,7 @@ export function PrimesView({ rights, teams, users, initialTeam, onOpenSeance, vi
           {!data.canValidate && <span style={{ fontSize: 12.5, color: MUT }}>{(data.blockers || []).join(" ")}</span>}
         </div>}
       </div>}
-      {data && !validated && <div style={{ fontSize: 12.5, color: MUT, lineHeight: 1.5 }}>{gridView ? "" : <>Touche un joueur pour voir le détail de ses séances{canCorr ? " et excuser une absence" : ""}. </>}Barème : {eur(data.bareme && data.bareme.presence)} par mois au prorata · {eur(data.bareme && data.bareme.victoire)} par victoire · absence excusée comptée comme {data.bareme && data.bareme.excuse === "Séance non comptée" ? "séance non comptée" : "une absence"}.</div>}
+      {data && !validated && <div style={{ fontSize: 12.5, color: MUT, lineHeight: 1.5 }}>{gridView ? "" : <>Touche un joueur pour voir le détail de ses séances{canCorr ? " et corriger" : ""}. </>}Barème : {eur(data.bareme && data.bareme.presence)} par mois au prorata · {eur(data.bareme && data.bareme.victoire)} par victoire · absence d'un joueur blessé comptée comme {data.bareme && data.bareme.excuse === "Séance non comptée" ? "séance non comptée" : "une absence"}.</div>}
 
       {detail && <PlayerDetail row={detail} data={data} validated={validated} canCorr={canCorr} onClose={() => setDetail(null)} onChanged={async () => { const j = detail.joueur; setDetail(null); try { const nd = await primesApi({ action: "month", teamId, month }); setData(nd); const r = (nd.lines || []).find((x) => x.joueur === j); if (r && nd.status !== "Validé") setDetail(r); } catch (e) { await load(); } }} onExtra={() => { setExtra({ joueurId: detail.joueur }); setDetail(null); }} />}
       {extra && <ExtraForm teamId={teamId} month={validated ? shiftMonth(month, 1) : month} rows={rows} preset={extra.joueurId} validated={validated} onClose={() => setExtra(null)} onDone={async (m) => { setExtra(null); if (m !== month) setMonth(m); else await load(); }} />}
@@ -428,11 +439,10 @@ function PlayerDetail({ row, data, validated, canCorr, onClose, onChanged, onExt
   const [card, setCard] = useState(false);
   const seances = validated ? [] : (data.seances || []);
   const stOf = (sid) => ((row.detail || []).find((x) => x.s === sid) || {}).st;
-  const excuse = async (sid, on) => {
-    let motif = "";
-    if (on) { motif = prompt("Motif de l'absence excusée (blessure, examen, sélection…) :") || ""; if (!motif.trim()) return; }
+  const hurtOf = (sid) => !!((row.detail || []).find((x) => x.s === sid) || {}).b;
+  const setHurt = async (sid, on) => {
     setBusyId(sid);
-    try { await primesApi({ action: "excuse", seanceId: sid, joueurId: row.joueur, excused: on, motif }); await onChanged(); } catch (e) { alert(e.message); }
+    try { await primesApi({ action: "blesse", seanceId: sid, joueurId: row.joueur, on }); await onChanged(); } catch (e) { alert(e.message); }
     setBusyId(null);
   };
   const setPresence = async (s, present) => {
@@ -453,11 +463,10 @@ function PlayerDetail({ row, data, validated, canCorr, onClose, onChanged, onExt
     {!validated && <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {seances.filter((s) => s.compte && s.statut === "Pointée" && stOf(s.id)).map((s) => { const st = stOf(s.id); return <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "#F7F8FA", borderRadius: 12 }}>
         <span style={{ flex: 1, fontSize: 13.5 }}><b>{fmtDate(s.date)}</b> · {s.type}{s.adversaire ? " vs " + s.adversaire : ""}{s.resultat ? " · " + s.resultat : ""}</span>
-        <Chip bg={TONE[st][0]} fg={TONE[st][1]}>{st}</Chip>
+        <Chip bg={TONE[st][0]} fg={TONE[st][1]}>{st}</Chip>{hurtOf(s.id) && <Chip bg="#E7F4EA" fg="#1F5C30"><PCross s={12} /> Blessé</Chip>}
         {canCorr && st !== "Présent" && <button className="btn btn-ghost" disabled={busyId === s.id} onClick={() => setPresence(s, true)} style={{ minHeight: 34, fontSize: 12.5 }}>{s.type === "Match" ? "Était sur la feuille" : "Était présent"}</button>}
         {canCorr && st === "Présent" && <button className="btn btn-ghost" disabled={busyId === s.id} onClick={() => setPresence(s, false)} style={{ minHeight: 34, fontSize: 12.5 }}>Noter absent</button>}
-        {canCorr && st === "Absent" && <button className="btn btn-ghost" disabled={busyId === s.id} onClick={() => excuse(s.id, true)} style={{ minHeight: 34, fontSize: 12.5 }}>Excuser</button>}
-        {canCorr && st === "Excusé" && <button className="btn btn-ghost" disabled={busyId === s.id} onClick={() => excuse(s.id, false)} style={{ minHeight: 34, fontSize: 12.5 }}>Retirer l'excuse</button>}
+        {canCorr && <button className="btn btn-ghost" disabled={busyId === s.id} onClick={() => setHurt(s.id, !hurtOf(s.id))} aria-label={hurtOf(s.id) ? "Retirer la blessure" : "Signaler blessé"} title={hurtOf(s.id) ? "Retirer la blessure" : "Signaler blessé"} style={{ minHeight: 34, fontSize: 12.5, color: HURT }}><PCross s={15} />{hurtOf(s.id) ? "Retirer" : ""}</button>}
       </div>; })}
       {seances.filter((s) => s.compte && s.statut === "Pointée" && !stOf(s.id)).length > 0 && <div style={{ fontSize: 12.5, color: MUT }}>Les séances antérieures à son entrée (ou postérieures à sa sortie) ne comptent pas pour lui.</div>}
       {canCorr && <div style={{ fontSize: 12.5, color: MUT }}>Une erreur de pointage ? Corrige-la ici, séance par séance : le montant se recalcule aussitôt. Une fois le mois validé, on passe par une régularisation.</div>}

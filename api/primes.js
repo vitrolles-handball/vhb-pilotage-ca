@@ -2,7 +2,7 @@
 // POST { action, ... } — session obligatoire, et l'équipe doit faire partie de celles de la personne.
 //   month       { teamId, month }                      → calcul en direct (mois ouvert) ou lignes figées (mois validé)
 //                                                         droits : Corriger, Valider, Comptabilité ou Paramétrer
-//   excuse      { seanceId, joueurId, excused, motif }  → absence excusée / annulée — droit Corriger
+//   blesse      { seanceId, joueurId, on }  → signale / retire une blessure (ne change pas présent / absent) — droit Corriger
 //   presence    { seanceId, joueurId, present }        → corriger une présence (mois non validé) — droit Corriger
 //   extra       { teamId, joueurId, month, type, montant, motif } → prime exceptionnelle ou régularisation — Corriger
 //   deleteExtra { lineId }                              → retire une ligne ajoutée (mois encore ouvert) — Corriger
@@ -128,8 +128,8 @@ export default async function handler(req, res) {
       return;
     }
 
-    // ------------------------------------------------------------ Absence excusée (passe par la séance)
-    if (b.action === "excuse") {
+    // ------------------------------------------------------------ Blessé (croix verte) : ne change pas présent / absent
+    if (b.action === "blesse") {
       if (!can(sess, "corr")) return deny("Réservé aux personnes qui corrigent les primes.");
       if (!isRec(b.seanceId) || !isRec(b.joueurId)) { res.status(400).json({ error: "Séance ou joueur manquant." }); return; }
       let s; try { s = await at("GET", T("Séances") + "/" + b.seanceId); } catch (e) { res.status(404).json({ error: "Séance introuvable." }); return; }
@@ -137,19 +137,10 @@ export default async function handler(req, res) {
       if (!seesTeam(sess, team)) return deny("Cette équipe ne fait pas partie des tiennes.");
       if (sf["Statut"] !== "Pointée") { res.status(409).json({ error: "La séance doit d'abord être pointée." }); return; }
       if (await validatedMonth(team, String(sf["Date"]).slice(0, 7))) { res.status(409).json({ error: "Ce mois est validé : passe par une régularisation." }); return; }
-      const pts = (sf["Pointages"] || []).length ? await byIds(T("Pointages"), sf["Pointages"]) : [];
-      const mine = pts.find((p) => ((p.fields || {})["Joueur"] || [])[0] === b.joueurId);
-      const motif = String(b.motif || "").trim().slice(0, 120);
-      if (b.excused) {
-        if (!motif) { res.status(400).json({ error: "Indique le motif de l'absence." }); return; }
-        if (mine && (mine.fields || {})["État"] === "Présent") { res.status(409).json({ error: "Ce joueur est noté présent à cette séance." }); return; }
-        if (!mine) await createMany(T("Pointages"), [{ fields: { "Libellé": (sf["Libellé"] || "Séance") + " · excusé", "Séance": [s.id], "Joueur": [b.joueurId], "État": "Excusé", "Motif": motif, "Saisi par": [sess.uid], "Saisi le": new Date().toISOString() } }]);
-        else await at("PATCH", T("Pointages"), { records: [{ id: mine.id, fields: { "Motif": motif } }], typecast: true });
-        await logAction(sess, "Absence excusée", "Séances", s.id, "Joueur " + b.joueurId + " · " + motif);
-      } else {
-        if (mine && (mine.fields || {})["État"] === "Excusé") await at("DELETE", T("Pointages") + "/" + mine.id);
-        await logAction(sess, "Excuse retirée", "Séances", s.id, "Joueur " + b.joueurId + (motif ? " · " + motif : ""));
-      }
+      const cur = sf["Blessés"] || [];
+      const next = b.on ? [...new Set([...cur, b.joueurId])] : cur.filter((x) => x !== b.joueurId);
+      await at("PATCH", T("Séances"), { records: [{ id: s.id, fields: { "Blessés": next } }] });
+      await logAction(sess, b.on ? "Joueur signalé blessé" : "Blessure retirée", "Séances", s.id, "Joueur " + b.joueurId);
       res.status(200).json({ ok: true });
       return;
     }

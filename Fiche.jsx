@@ -6,6 +6,9 @@ import { useBackClose } from "./Comms.jsx";
 export { useBackClose };
 import { db, f, RED, YELLOW, BLACK, TEXT, MUT, BORDER, OK } from "./App.jsx";
 
+// Croix de pharmacie (blessé).
+const PCross = ({ s = 20 }) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" style={{ display: "block" }}><path d="M8.5 2.5h7v6h6v7h-6v6h-7v-6h-6v-7h6z" fill="currentColor" /></svg>;
+
 export const POSTES = ["Gardien", "Ailier gauche", "Arrière gauche", "Demi-centre", "Arrière droit", "Ailier droit", "Pivot"];
 export const GbChip = () => <span title="Gardien de but" style={{ fontSize: 11, fontWeight: 800, padding: "2px 7px", borderRadius: 8, background: BLACK, color: "#fff", marginLeft: 8, verticalAlign: "2px", letterSpacing: ".04em" }}>GB</span>;
 
@@ -60,7 +63,7 @@ export function PlayerCard({ joueurId, teamId, backLabel, onClose, onPoste }) {
   const initials = d ? ((d.joueur.prenom[0] || "") + (d.joueur.nom[0] || "")).toUpperCase() : "";
   const label = backLabel || (t ? "Effectif " + t.nom : "Retour");
   // Indicateurs de la saison
-  const tot = t ? t.months.reduce((a, m) => ({ s: a.s + m.seances, p: a.p + m.presences, tp: a.tp + (m.teamPres || 0), tt: a.tt + (m.teamTot || 0), v: a.v + (m.victoires || 0), m: a.m + (m.matchs || 0), mt: a.mt + (m.matchsTot || 0), e: a.e + (m.entrainements || 0), et: a.et + (m.entrTot || 0), x: a.x + (m.excuses || 0) }), { s: 0, p: 0, tp: 0, tt: 0, v: 0, m: 0, mt: 0, e: 0, et: 0, x: 0 }) : null;
+  const tot = t ? t.months.reduce((a, m) => ({ s: a.s + m.seances, p: a.p + m.presences, tp: a.tp + (m.teamPres || 0), tt: a.tt + (m.teamTot || 0), v: a.v + (m.victoires || 0), m: a.m + (m.matchs || 0), mt: a.mt + (m.matchsTot || 0), e: a.e + (m.entrainements || 0), et: a.et + (m.entrTot || 0), x: a.x + (m.excuses || 0), bp: a.bp + (m.blessePres || 0), ba: a.ba + (m.blesseAbs || 0) }), { s: 0, p: 0, tp: 0, tt: 0, v: 0, m: 0, mt: 0, e: 0, et: 0, x: 0, bp: 0, ba: 0 }) : null;
   const seasonRate = tot && tot.s ? tot.p / tot.s : null, teamRate = tot && tot.tt ? tot.tp / tot.tt : null;
   // Mois affichés : du premier mois avec séance (septembre par défaut) au mois en cours, puis le mois suivant à venir.
   const cur = d ? String(d.today || new Date().toISOString()).slice(0, 7) : "";
@@ -76,6 +79,7 @@ export function PlayerCard({ joueurId, teamId, backLabel, onClose, onPoste }) {
   const recentT = d ? d.recent.filter((s) => !t || !s.teamId || s.teamId === t.teamId) : [];
   const streak = (() => { let n = 0; for (const s of recentT) { if (s.etat === "Présent") n++; else break; } return n; })();
   const lastAbs = (recentT.find((s) => s.etat !== "Présent") || {}).date || null;
+  const lastHurt = (recentT.find((s) => s.blesse) || {}).date || null;
   const motifs = t ? Object.entries(t.months.flatMap((m) => m.motifs || []).reduce((o, x) => { const k = x || "Non précisé"; o[k] = (o[k] || 0) + 1; return o; }, {})).sort((a, b) => b[1] - a[1]) : [];
   const trend = (() => { if (!t) return null; const ms = t.months.filter((m) => m.seances > 0); if (ms.length < 2) return null; const a = ms[ms.length - 2], b = ms[ms.length - 1]; return { pts: Math.round((b.taux - a.taux) * 100), from: a.month }; })();
   const ms = d && t && (d.matchStats || []).find((x) => x.teamId === t.teamId);
@@ -128,13 +132,18 @@ export function PlayerCard({ joueurId, teamId, backLabel, onClose, onPoste }) {
             {[["ti-ball-football", "#F2C318", "#111", "Matchs joués", tot.m + (tot.mt ? " / " + tot.mt : ""), tot.mt ? "sur la feuille de " + Math.round(tot.m / tot.mt * 100) + " % des matchs" : "aucun match pointé"],
               ["ti-trophy", "#F2C318", "#111", "Victoires", String(tot.v), tot.m ? "sur " + tot.m + " match" + (tot.m > 1 ? "s" : "") + " joué" + (tot.m > 1 ? "s" : "") : "—"],
               ["ti-run", "#2E7D46", "#fff", "Entraînements", tot.e + (tot.et ? " / " + tot.et : ""), tot.et ? Math.round(tot.e / tot.et * 100) + " % de présence" : "aucun pointé"],
-              ["ti-x", "#D93B30", "#fff", "Absences", String(Math.max(0, tot.s - tot.p)), (tot.x ? "dont " + tot.x + " excusée" + (tot.x > 1 ? "s" : "") + " · " : "") + (lastAbs ? "dernière le " + shortFr(lastAbs) : "aucune récente")]].map(([ic, bg, fg, l, v, sub]) => <div key={l} style={{ display: "flex", gap: 10, alignItems: "center", background: "#F7F8FA", borderRadius: 14, padding: "10px 12px" }}>
+              ["ti-x", "#D93B30", "#fff", "Absences", String(Math.max(0, tot.s - tot.p)), (tot.ba ? "dont " + tot.ba + " blessé · " : "") + (lastAbs ? "dernière le " + shortFr(lastAbs) : "aucune récente")]].map(([ic, bg, fg, l, v, sub]) => <div key={l} style={{ display: "flex", gap: 10, alignItems: "center", background: "#F7F8FA", borderRadius: 14, padding: "10px 12px" }}>
               <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 10, background: bg, color: fg, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto" }}><i className={"ti " + ic} style={{ fontSize: 18 }} /></span>
               <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 12.5, color: "#3A3F47", fontWeight: 600 }}>{l}</span><span style={{ display: "block", fontSize: 19, fontWeight: 800, color: TEXT }}>{v}</span><span style={{ display: "block", fontSize: 11.5, color: MUT }}>{sub}</span></span>
             </div>)}
           </div>
+          {(tot.bp + tot.ba) > 0 && <div style={{ marginTop: 12, display: "flex", gap: 10, alignItems: "center", background: "#E7F4EA", borderRadius: 14, padding: "10px 12px" }}>
+            <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 10, background: "#2E7D46", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto" }}><PCross s={16} /></span>
+            <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 12.5, color: "#1F5C30", fontWeight: 700 }}>Blessé à {tot.bp + tot.ba} séance{tot.bp + tot.ba > 1 ? "s" : ""}{lastHurt ? " · dernière le " + shortFr(lastHurt) : ""}</span>
+            <span style={{ display: "block", fontSize: 15, fontWeight: 800, color: "#1F5C30" }}>{tot.bp} présent{tot.bp > 1 ? "s" : ""} malgré la blessure · {tot.ba} absent{tot.ba > 1 ? "s" : ""}</span></span>
+          </div>}
           {motifs.length > 0 && <div style={{ marginTop: 12 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: "#1B4F9B", marginBottom: 6 }}>Motifs des absences excusées</div>
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: "#1B4F9B", marginBottom: 6 }}>Anciennes absences excusées</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{motifs.map(([k, n]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#E3EEFB", color: "#1B4F9B", borderRadius: 20, padding: "5px 11px", fontSize: 12.5, fontWeight: 700 }}>{k}<b style={{ background: "#2F6FD6", color: "#fff", borderRadius: 10, padding: "0 7px", fontSize: 11.5 }}>{n}</b></span>)}</div>
           </div>}
         </div>}
@@ -184,10 +193,11 @@ export function PlayerCard({ joueurId, teamId, backLabel, onClose, onPoste }) {
             {Array.from({ length: 10 }).map((_, i) => { const s = cur10[i]; if (!s) return <span key={i} style={{ aspectRatio: "1", borderRadius: 9, border: "2px dashed #E2E5E9" }} />;
               const match = s.type === "Match", pres = s.etat === "Présent";
               const bg = pres ? (match ? "#F2C318" : "#2E7D46") : s.etat === "Excusé" ? "#2F6FD6" : "#D93B30";
-              return <span key={s.id} title={fmtDate(s.date) + " · " + (match ? "Match" + (s.adversaire ? " vs " + s.adversaire : "") + (s.score ? " · " + s.score : "") : s.type) + " · " + s.etat} aria-label={fmtDate(s.date) + " " + s.type + " " + s.etat} style={{ aspectRatio: "1", borderRadius: 9, background: bg, border: "none", display: "flex", alignItems: "center", justifyContent: "center", color: match && pres ? "#111" : "#fff", fontWeight: 800, fontSize: 15 }}>{pres ? (match && s.resultat === "Victoire" ? "V" : "✓") : s.etat === "Excusé" ? "E" : "✕"}</span>; })}
+              return <span key={s.id} title={fmtDate(s.date) + " · " + (match ? "Match" + (s.adversaire ? " vs " + s.adversaire : "") + (s.score ? " · " + s.score : "") : s.type) + " · " + s.etat + (s.blesse ? " · blessé" : "")} aria-label={fmtDate(s.date) + " " + s.type + " " + s.etat + (s.blesse ? " blessé" : "")} style={{ position: "relative", aspectRatio: "1", borderRadius: 9, background: bg, border: "none", display: "flex", alignItems: "center", justifyContent: "center", color: match && pres ? "#111" : "#fff", fontWeight: 800, fontSize: 15 }}>{pres ? (match && s.resultat === "Victoire" ? "V" : "✓") : s.etat === "Excusé" ? "E" : "✕"}{s.blesse && <span aria-hidden="true" style={{ position: "absolute", top: -6, right: -6, width: 19, height: 19, borderRadius: 19, background: "#fff", color: "#2E7D46", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 0 1.5px #2E7D46" }}><PCross s={11} /></span>}</span>; })}
           </div>
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 12, fontSize: 12.5, color: "#3A3F47" }}>
-            {[["#2E7D46", "Entraînement"], ["#F2C318", "Match joué"], ["#D93B30", "Absent"], ["#2F6FD6", "Excusé"]].map(([c, l]) => <span key={l} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 4, background: c, border: c === "#E2E5E9" ? "1px solid #C9CDD3" : "none" }} />{l}</span>)}
+            {[["#2E7D46", "Entraînement"], ["#F2C318", "Match joué"], ["#D93B30", "Absent"]].map(([c, l]) => <span key={l} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 4, background: c }} />{l}</span>)}
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><PCross s={12} />Blessé</span>
           </div>
           {!cur10.length && <div style={{ fontSize: 13, color: MUT, marginTop: 8 }}>Aucune séance pointée pour l'instant.</div>}
         </div>
@@ -298,7 +308,7 @@ export function RosterView({ teams, efx, players, initialTeam, onManage, canVali
       {list.map((r) => <button key={r.id} className="card" onClick={() => setOpen(r.id)} style={{ display: "flex", alignItems: "center", gap: 12, textAlign: "left", border: "none", borderLeft: "4px solid " + (r.statut === "Renfort" ? "#E8800C" : OK), cursor: "pointer", fontFamily: "inherit", padding: "12px 14px" }}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: "block", fontWeight: 800, fontSize: 15 }}>{r.nom}{r.poste === "Gardien" && <GbChip />}</span>
-          <span style={{ display: "block", fontSize: 12.5, color: MUT }}><b style={{ color: r.statut === "Renfort" ? "#B5660A" : "#1F5C30", fontWeight: 700 }}>{r.statut}</b>{r.futur ? " · arrive bientôt" : ""}{r.a ? " · " + r.a.presences + "/" + r.a.seances + " séances" + (r.a.excuses ? " · " + r.a.excuses + " excusée(s)" : "") : data ? " · pas de séance ce mois-ci" : ""}</span>
+          <span style={{ display: "block", fontSize: 12.5, color: MUT }}><b style={{ color: r.statut === "Renfort" ? "#B5660A" : "#1F5C30", fontWeight: 700 }}>{r.statut}</b>{r.futur ? " · arrive bientôt" : ""}{r.a ? " · " + r.a.presences + "/" + r.a.seances + " séances" + (r.a.blesses ? " · blessé " + r.a.blesses + " fois" : "") : data ? " · pas de séance ce mois-ci" : ""}</span>
         </span>
         <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ width: 64, height: 8, borderRadius: 4, background: "#EEF0F3", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: (r.a && r.a.seances ? r.a.taux * 100 : 0) + "%", background: rateTone(r.a && r.a.seances ? r.a.taux : null) }} /></span>

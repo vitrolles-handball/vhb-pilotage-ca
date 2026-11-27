@@ -2410,7 +2410,7 @@ function crDocHtml(m, data, presents, logoSrc, bodyText) {
     + '<div style="text-align:center;color:#666;font-size:13px;margin-bottom:18px">' + escapeHtml(f(m, "Titre") || "Réunion du CA") + '</div>'
     + '<div style="background:#f6f7f9;border:1px solid #e6e8ec;border-radius:8px;padding:11px 15px;margin-bottom:16px;font-size:12.5px"><b>Date :</b> ' + escapeHtml(fmtDate(f(m, "Date"))) + (f(m, "Heure") ? ' &nbsp;&nbsp; <b>Heure :</b> ' + escapeHtml(f(m, "Heure")) : '') + (f(m, "Lieu") ? ' &nbsp;&nbsp; <b>Lieu :</b> ' + escapeHtml(f(m, "Lieu")) : '') + '</div>'
     + sec('Membres présents (' + pres.length + ')') + '<div style="font-size:12.5px;color:#222">' + (pres.length ? escapeHtml(pres.join(", ")) : "—") + '</div>'
-    + sec('Excusés / Absents (' + absents.length + ')') + '<div style="font-size:12.5px;color:#666">' + (absents.length ? escapeHtml(absents.join(", ")) : "Aucun") + '</div>'
+    + sec('Absents (' + absents.length + ')') + '<div style="font-size:12.5px;color:#666">' + (absents.length ? escapeHtml(absents.join(", ")) : "Aucun") + '</div>'
     + sec('Ordre du jour &amp; décisions') + ((bodyText && bodyText.trim()) ? '<div style="white-space:pre-wrap;font-size:12.5px;color:#333;line-height:1.6">' + escapeHtml(bodyText) + '</div>' : rows)
     + '<div style="margin-top:36px;display:flex;justify-content:space-between;gap:40px">' + sigBlock('Le Président', 'Signature Président') + sigBlock('Le / La Secrétaire', 'Signature Secrétaire') + '</div>'
     + '<div style="margin-top:24px;text-align:center;color:#9aa0a6;font-size:10px;border-top:1px solid #eee;padding-top:8px">Fait à Vitrolles, le ' + escapeHtml(fmtDate(new Date().toISOString())) + ' — Document généré via VHB Team · Tous Hand\'semble.</div>'

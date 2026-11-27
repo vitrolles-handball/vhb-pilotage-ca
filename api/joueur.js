@@ -59,7 +59,7 @@ export default async function handler(req, res) {
       // Assiduité seule : on neutralise les montants (les primes restent dans /api/primes).
       const neutral = { id: team.id, fields: { ...team.fields, "Primes actives": false } };
       const r = computeMonth({ team: neutral, month: b.month, seances, pointages, effectifs, players, today: todayParis() });
-      const lines = r.lines.filter((l) => l.seances || l.excuses).map((l) => ({ joueur: l.joueur, nom: l.nom, statut: l.statut, presences: l.presences, seances: l.seances, excuses: l.excuses, taux: l.taux, entrainements: l.entrainements, matchs: l.matchs }));
+      const lines = r.lines.filter((l) => l.seances || l.excuses).map((l) => ({ joueur: l.joueur, nom: l.nom, statut: l.statut, presences: l.presences, seances: l.seances, excuses: l.excuses, blesses: l.blesses || 0, taux: l.taux, entrainements: l.entrainements, matchs: l.matchs }));
       res.status(200).json({ month: b.month, counters: r.counters, tauxMoyen: r.tauxMoyen, lines });
       return;
     }
@@ -93,7 +93,7 @@ export default async function handler(req, res) {
       const done = S.filter((s) => (fv(s, "Équipe") || []).includes(tid) && fv(s, "Statut") === "Pointée" && counts(s));
       const byMonth = months.map((m) => {
         const ms = done.filter((s) => monthOf(fv(s, "Date")) === m);
-        let seances = 0, pres = 0, exc = 0, entr = 0, matchs = 0, teamPres = 0, teamTot = 0, vict = 0, mTot = 0, eTot = 0; const motifs = [];
+        let seances = 0, pres = 0, exc = 0, entr = 0, matchs = 0, teamPres = 0, teamTot = 0, vict = 0, mTot = 0, eTot = 0, bP = 0, bA = 0; const motifs = [];
         for (const s of ms) {
           const d = fv(s, "Date");
           // Moyenne de l'équipe : pointages de la séance ÷ joueurs dans l'effectif ce jour-là.
@@ -104,8 +104,9 @@ export default async function handler(req, res) {
           seances++; if (fv(s, "Type") === "Match") mTot++; else eTot++;
           if (st === "Présent") { pres++; fv(s, "Type") === "Match" ? matchs++ : entr++; if (fv(s, "Type") === "Match" && fv(s, "Résultat") === "Victoire") vict++; }
           else if (st === "Excusé") { exc++; motifs.push(motifOf.get(s.id) || "Non précisé"); }
+          if ((fv(s, "Blessés") || []).includes(p.id)) { if (st === "Présent") bP++; else bA++; }
         }
-        return { month: m, seances, presences: pres, excuses: exc, entrainements: entr, matchs, taux: seances ? pres / seances : null, moyenne: teamTot ? teamPres / teamTot : null, teamPres, teamTot, victoires: vict, matchsTot: mTot, entrTot: eTot, motifs };
+        return { month: m, seances, presences: pres, excuses: exc, entrainements: entr, matchs, taux: seances ? pres / seances : null, moyenne: teamTot ? teamPres / teamTot : null, teamPres, teamTot, victoires: vict, matchsTot: mTot, entrTot: eTot, motifs, blessePres: bP, blesseAbs: bA };
       });
       return {
         teamId: tid, nom: teamName(tid), primes: !!fv(teams.find((t) => t.id === tid), "Primes actives"),
@@ -139,7 +140,7 @@ export default async function handler(req, res) {
       .filter((s) => myEfx.some((e) => (fv(e, "Équipe") || []).some((t) => (fv(s, "Équipe") || []).includes(t)) && inRange(e, fv(s, "Date"))))
       .sort((a, c) => String(fv(c, "Date") + (fv(c, "Heure") || "")).localeCompare(String(fv(a, "Date") + (fv(a, "Heure") || ""))))
       .slice(0, 20)
-      .map((s) => ({ id: s.id, teamId: (fv(s, "Équipe") || [])[0], date: fv(s, "Date"), heure: fv(s, "Heure") || "", type: fv(s, "Type"), equipe: teamName((fv(s, "Équipe") || [])[0]), adversaire: fv(s, "Adversaire") || "", resultat: fv(s, "Résultat") || "", score: fv(s, "Score VHB") != null && fv(s, "Score adverse") != null ? fv(s, "Score VHB") + "-" + fv(s, "Score adverse") : "", etat: stateOf.get(s.id) || "Absent" }));
+      .map((s) => ({ id: s.id, teamId: (fv(s, "Équipe") || [])[0], date: fv(s, "Date"), heure: fv(s, "Heure") || "", type: fv(s, "Type"), equipe: teamName((fv(s, "Équipe") || [])[0]), adversaire: fv(s, "Adversaire") || "", resultat: fv(s, "Résultat") || "", score: fv(s, "Score VHB") != null && fv(s, "Score adverse") != null ? fv(s, "Score VHB") + "-" + fv(s, "Score adverse") : "", etat: stateOf.get(s.id) || "Absent", blesse: (fv(s, "Blessés") || []).includes(p.id) }));
     // Primes (lignes validées ou ajoutées), seulement pour les droits Primes.
     let primes = null;
     if (canAny(sess, READ_PRIMES)) {

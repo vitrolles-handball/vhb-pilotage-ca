@@ -77,14 +77,18 @@ export function computeMonth({ team, month, seances, pointages, effectifs, playe
   for (const [j, efx] of byPlayer) {
     const member = (d) => efx.some((e) => (!fv(e, "Entrée") || fv(e, "Entrée") <= d) && (!fv(e, "Sortie") || fv(e, "Sortie") >= d));
     const statut = statusAt(efx, month);
-    let seancesN = 0, pres = 0, entr = 0, matchs = 0, vict = 0, excuses = 0;
+    let seancesN = 0, pres = 0, entr = 0, matchs = 0, vict = 0, excuses = 0, blesses = 0;
     const detail = [];
     for (const s of done) {
       const d = fv(s, "Date");
       if (!member(d)) continue;
       const st = state.get(s.id + "|" + j) || "Absent";
-      detail.push({ s: s.id, st });
-      if (st === "Excusé") { excuses++; if (excuseSkips) continue; }
+      const hurt = (fv(s, "Blessés") || []).includes(j);
+      detail.push(hurt ? { s: s.id, st, b: 1 } : { s: s.id, st });
+      if (hurt) blesses++;
+      // Absent ET blessé (ou ancienne absence « Excusé ») : selon le réglage de l'équipe,
+      // compte comme une absence (par défaut) ou la séance n'est pas comptée pour ce joueur.
+      if (st === "Excusé" || (st === "Absent" && hurt)) { excuses++; if (excuseSkips) continue; }
       seancesN++;
       if (st === "Présent") {
         pres++;
@@ -100,7 +104,7 @@ export function computeMonth({ team, month, seances, pointages, effectifs, playe
     const extra = round2(myExtras.reduce((t, x) => t + (Number(fv(x, "Montant")) || 0), 0));
     lines.push({
       joueur: j, nom: pName(j), tri: pSort(j), statut,
-      entrainements: entr, matchs, presences: pres, seances: seancesN, excuses, taux,
+      entrainements: entr, matchs, presences: pres, seances: seancesN, excuses, blesses, taux,
       primePresence: primePres, victoires: vict, primeVictoire: primeVict,
       extras: myExtras.map((x) => ({ id: x.id, type: fv(x, "Type"), montant: Number(fv(x, "Montant")) || 0, motif: fv(x, "Motif") || "" })),
       extra, total: round2(primePres + primeVict + extra), detail,
@@ -126,7 +130,7 @@ export function computeMonth({ team, month, seances, pointages, effectifs, playe
       enRetard: today ? pending.filter((s) => String(fv(s, "Date")) < today).length : pending.length, aVenir: today ? pending.filter((s) => String(fv(s, "Date")) >= today).length : 0,
       victoires: done.filter((s) => fv(s, "Type") === "Match" && fv(s, "Résultat") === "Victoire").length,
     },
-    seances: inMonth.map((s) => ({ id: s.id, date: fv(s, "Date"), heure: fv(s, "Heure") || "", type: fv(s, "Type"), statut: fv(s, "Statut"), compte: counts(s), adversaire: fv(s, "Adversaire") || "", resultat: fv(s, "Résultat") || "" })),
+    seances: inMonth.map((s) => ({ id: s.id, date: fv(s, "Date"), heure: fv(s, "Heure") || "", type: fv(s, "Type"), statut: fv(s, "Statut"), compte: counts(s), adversaire: fv(s, "Adversaire") || "", resultat: fv(s, "Résultat") || "", blesses: fv(s, "Blessés") || [] })),
     pending: pending.map((s) => ({ id: s.id, date: fv(s, "Date"), type: fv(s, "Type") })),
     lines,
     totals: { presence: tot("primePresence"), victoire: tot("primeVictoire"), extra: tot("extra"), total: tot("total") },
